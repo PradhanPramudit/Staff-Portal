@@ -93,6 +93,10 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const handleSaveBatch = async (
     records: Array<Omit<AttendanceRecord, 'updatedAt'>>
   ) => {
+    if (selectedDate > todayISO()) {
+      error(`Cannot record attendance for future dates (${formatDisplayDate(selectedDate)}).`);
+      return;
+    }
     try {
       await setAttendanceBatch(records);
       success(`Saved attendance for ${formatShortDate(selectedDate)}`);
@@ -105,6 +109,7 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
 
   const weeklyOffDay = settings?.weeklyOff ?? 6;
   const isSelectedDateWeeklyOff = isWeeklyOffDay(selectedDate, weeklyOffDay);
+  const isSelectedDateFuture = selectedDate > todayISO();
 
   return (
     <div>
@@ -200,6 +205,11 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
                 {isSelectedDateWeeklyOff && (
                   <span className="ml-2 text-[11px] font-normal text-amber-600 dark:text-amber-400">
                     (Weekly Off — Saturday)
+                  </span>
+                )}
+                {isSelectedDateFuture && (
+                  <span className="ml-2 text-[11px] font-normal text-amber-600 dark:text-amber-400">
+                    (Future Date — Read Only)
                   </span>
                 )}
               </div>

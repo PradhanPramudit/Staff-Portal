@@ -148,12 +148,19 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
     }
   }
 
+  // Additive proration for mid-month joiners
+  const daysEmployed = totalDaysInMonth - daysBeforeJoining;
+  const proratedBaseSalary: Paisa =
+    daysBeforeJoining === 0
+      ? employee.baseSalary
+      : Math.min(employee.baseSalary, Math.round(daysEmployed * dailyRateFloat));
+  const midMonthDeduction: Paisa = 0;
+
   // Deductions for missing work
   // Total absent-equivalent days = recorded absences + unmarked past working days
   const effectiveAbsentDays = absentDays + unmarkedDays;
   const absenceDeduction: Paisa = Math.round(effectiveAbsentDays * dailyRateFloat);
   const halfDayDeduction: Paisa = Math.round(halfDays * dailyRateFloat * 0.5);
-  const midMonthDeduction: Paisa = Math.round(daysBeforeJoining * dailyRateFloat);
 
   // Payable days count for summary
   const payableDays =
@@ -168,11 +175,11 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
     ? Math.max(0, adjustment.otherDeductions)
     : 0;
 
-  const grossEarnings: Paisa = employee.baseSalary + bonus;
+  const grossEarnings: Paisa = proratedBaseSalary + bonus;
 
   // Net before advance recovery
   const deductionsBeforeAdvance: Paisa =
-    absenceDeduction + halfDayDeduction + midMonthDeduction + otherDeductions;
+    absenceDeduction + halfDayDeduction + otherDeductions;
 
   const netBeforeAdvance = Math.max(0, grossEarnings - deductionsBeforeAdvance);
 
@@ -209,6 +216,8 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
     weeklyOffDays,
     unmarkedDays,
     daysBeforeJoining,
+    daysEmployed,
+    proratedBaseSalary,
     absenceDeduction,
     halfDayDeduction,
     midMonthDeduction,
@@ -253,9 +262,11 @@ export function computePayrollMonth(input: ComputePayrollMonthInput): PayrollRow
     }
   }
 
-  const { start, end } = getMonthInterval(month);
-  const monthStartISO = start.toISOString().slice(0, 10);
+  const { end } = getMonthInterval(month);
   const monthEndISO = end.toISOString().slice(0, 10);
+  const currentMonth = todayISO().slice(0, 7);
+  const isCurrentMonth = month === currentMonth;
+  const referenceDate = isCurrentMonth ? todayISO() : monthEndISO;
 
   const eligibleEmployees = employees.filter((emp) => {
     if (emp.archivedAt) return false;
@@ -277,7 +288,7 @@ export function computePayrollMonth(input: ComputePayrollMonthInput): PayrollRow
       advances,
       adjustment: adjMap.get(emp.id),
       settings,
-      referenceDate: monthStartISO,
+      referenceDate,
     })
   );
 }
@@ -323,3 +334,69 @@ export function summarizePayrollRows(rows: PayrollRow[]): MonthPayrollSummary {
     }
   );
 }
+
+export interface GetUnmarkedPastDaysInput {
+  employees: Employee[];
+  month: MonthKey;
+  attendance: AttendanceRecord[];
+  settings: Settings;
+  referenceDate?: ISODate;
+}
+
+export interface UnmarkedPastDay {
+  employeeId: string;
+  employeeName: string;
+  date: ISODate;
+}
+
+/**
+ * Returns all unmarked working days for active, non-archived staff in the given month,
+ * strictly bounded by joiningDate and referenceDate (never future dates).
+ */
+export function getUnmarkedPastDays(input: GetUnmarkedPastDaysInput): UnmarkedPastDay[] {
+  const { employees, month, attendance, settings, referenceDate } = input;
+  const { days, end } = getMonthInterval(month);
+  const monthEndISO = end.toISOString().slice(0, 10);
+  const today = todayISO();
+  const rawRef = referenceDate || (monthEndISO > today ? today : monthEndISO);
+  const refDate = rawRef > today ? today : rawRef;
+
+  const weeklyOffDay = settings.weeklyOff ?? 6;
+
+  // Map employeeId -> Set of recorded dates
+  const attMap = new Map<string, Set<string>>();
+  for (const r of attendance) {
+    let set = attMap.get(r.employeeId);
+    if (!set) {
+      set = new Set<string>();
+      attMap.set(r.employeeId, set);
+    }
+    set.add(r.date);
+  }
+
+  const result: UnmarkedPastDay[] = [];
+
+  for (const emp of employees) {
+    if (emp.archivedAt || emp.status !== 'active') continue;
+    if (emp.joiningDate && isDateAfter(emp.joiningDate, monthEndISO)) continue;
+
+    const empDates = attMap.get(emp.id);
+
+    for (const date of days) {
+      if (date > refDate) continue;
+      if (emp.joiningDate && isDateBefore(date, emp.joiningDate)) continue;
+      if (isWeeklyOffDay(date, weeklyOffDay)) continue;
+
+      if (!empDates || !empDates.has(date)) {
+        result.push({
+          employeeId: emp.id,
+          employeeName: emp.fullName,
+          date,
+        });
+      }
+    }
+  }
+
+  return result;
+}
+

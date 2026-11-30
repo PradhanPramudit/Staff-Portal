@@ -1,0 +1,71 @@
+// API shapes. Mirrors frontend/src/types/index.ts (kept separate so the backend builds on its own).
+// Money is integer paisa.
+
+export type EmployeeStatus = 'active' | 'inactive';
+export type AttendanceStatus = 'present' | 'absent' | 'half_day' | 'paid_leave' | 'holiday';
+export type AdvanceStatus = 'pending' | 'approved' | 'deducted' | 'rejected';
+export type DivisorMode = '30' | 'month_days' | 'custom';
+export type NumberFormat = 'indian' | 'international';
+export type Theme = 'system' | 'light' | 'dark';
+
+export interface Employee {
+  id: string;
+  fullName: string;
+  phone: string;
+  department: string;
+  role: string;
+  baseSalary: number;
+  joiningDate: string;
+  status: EmployeeStatus;
+  archivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceRecord {
+  id: number;
+  employeeId: string;
+  date: string;
+  status: AttendanceStatus;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface Advance {
+  id: string;
+  employeeId: string;
+  date: string;
+  amount: number;
+  note: string;
+  status: AdvanceStatus;
+  installments: number;
+  recoveryStartMonth: string;
+  recovered: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PayrollAdjustment {
+  employeeId: string;
+  month: string;
+  bonus: number;
+  otherDeductions: number;
+  note?: string;
+}
+
+export interface PayrollMonth {
+  month: string;
+  finalized: boolean;
+  finalizedAt?: string;
+  finalizedBy?: string;
+  rows?: unknown;
+}
+
+export interface Settings {
+  businessName: string;
+  currencySymbol: string;
+  numberFormat: NumberFormat;
+  divisor: { mode: DivisorMode; custom: number };
+  weeklyOff: number;
+  theme: Theme;
+}

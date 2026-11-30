@@ -5,6 +5,7 @@ import {
   formatDisplayMonth,
   prevMonthKey,
   nextMonthKey,
+  todayISO,
 } from '../../lib/dates';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type {
@@ -33,6 +34,7 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
 }) => {
   const { days } = useMemo(() => getMonthInterval(month), [month]);
   const weeklyOffDay = settings.weeklyOff ?? 6;
+  const today = todayISO();
 
   // Map of `${employeeId}::${date}` -> AttendanceRecord
   const attLookup = useMemo(() => {
@@ -234,6 +236,7 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                     {days.map((dateStr: ISODate) => {
                       const rec = attLookup.get(`${emp.id}::${dateStr}`);
                       const isOff = isWeeklyOffDay(dateStr, weeklyOffDay);
+                      const isFuture = dateStr > today;
 
                       if (rec?.status === 'present') pCount++;
                       else if (rec?.status === 'absent') aCount++;
@@ -243,9 +246,16 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                       return (
                         <td
                           key={dateStr}
+                          onClick={(e) => {
+                            if (isFuture) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }
+                          }}
                           className={`p-1 text-center align-middle ${
                             isOff ? 'bg-zinc-100/40 dark:bg-zinc-900/40' : ''
-                          }`}
+                          } ${isFuture ? 'cursor-not-allowed opacity-40' : ''}`}
+                          title={isFuture ? `Future date (${dateStr}) - attendance blocked` : dateStr}
                         >
                           {renderStatusCell(rec?.status, isOff)}
                         </td>

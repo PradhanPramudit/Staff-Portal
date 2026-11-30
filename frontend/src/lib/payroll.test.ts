@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   computePayrollRow,
+  computePayrollMonth,
   getPayrollDivisor,
   calculateAdvanceScheduledRecovery,
+  getUnmarkedPastDays,
 } from './payroll';
 import { formatIndianNumber, formatPaisa, rupeesToPaisa } from './money';
 import type { Employee, Settings, AttendanceRecord, Advance } from '../types';
@@ -164,8 +166,8 @@ describe('Payroll math - basic rules', () => {
 });
 
 describe('Payroll math - edge cases', () => {
-  it('handles mid-month joiner by deducting days before joining date', () => {
-    // Joins on 2026-11-16 (15 days before joining)
+  it('handles mid-month joiner with additive proration (midMonthDeduction=0)', () => {
+    // Joins on 2026-11-16 (15 days before joining, 15 days employed in 30-day month)
     const emp = makeEmployee({ joiningDate: '2026-11-16' });
 
     // Mark all working days on or after joining date as present
@@ -188,9 +190,11 @@ describe('Payroll math - edge cases', () => {
       settings: defaultSettings,
     });
 
-    // 15 days before joining * 1,000 Rs = 15,000 Rs deduction = 1,500,000 paisa
+    // 15 days employed * 1,000 Rs = 15,000 Rs prorated base = 1,500,000 paisa
     expect(row.daysBeforeJoining).toBe(15);
-    expect(row.midMonthDeduction).toBe(1500000);
+    expect(row.daysEmployed).toBe(15);
+    expect(row.proratedBaseSalary).toBe(1500000);
+    expect(row.midMonthDeduction).toBe(0);
     expect(row.absenceDeduction).toBe(0);
     expect(row.netPay).toBe(1500000);
   });
@@ -310,6 +314,33 @@ describe('Payroll math - edge cases', () => {
   });
 });
 
+describe('computePayrollMonth', () => {
+  it('deducts unmarked working days in a past month and reduces net pay', () => {
+    const emp = makeEmployee();
+    // Oct 2026: 31 days, Saturdays off (3,10,17,24,31) -> 26 working days.
+    // Mark all working days present except Oct 1 and Oct 2 (left unmarked).
+    const attendance: AttendanceRecord[] = [];
+    for (let d = 3; d <= 31; d++) {
+      if ([3, 10, 17, 24, 31].includes(d)) continue;
+      const iso = `2026-10-${d.toString().padStart(2, '0')}`;
+      attendance.push({ employeeId: emp.id, date: iso, status: 'present', updatedAt: iso });
+    }
+
+    const [row] = computePayrollMonth({
+      employees: [emp],
+      month: '2026-10',
+      attendance,
+      advances: [],
+      adjustments: [],
+      settings: defaultSettings,
+    });
+
+    expect(row.unmarkedDays).toBe(2);
+    expect(row.absenceDeduction).toBe(200000);
+    expect(row.netPay).toBe(2800000);
+  });
+});
+
 describe('Nepali / Indian money formatting', () => {
   it('groups numbers in the Indian format: 1,00,000', () => {
     expect(formatIndianNumber(0)).toBe('0');
@@ -324,5 +355,116 @@ describe('Nepali / Indian money formatting', () => {
   it('formats paisa to formatted currency string', () => {
     expect(formatPaisa(rupeesToPaisa(100000))).toBe('Rs. 1,00,000');
     expect(formatPaisa(rupeesToPaisa(5000.5), { decimals: true })).toBe('Rs. 5,000.50');
+  });
+});
+
+describe('Phase A - Additive Proration & getUnmarkedPastDays', () => {
+  it('calculates additive proration for mid-month joiner on Nov 30 (30-day month, Rs. 30,000, divisor 30)', () => {
+    // Joins on Nov 30: daysBeforeJoining = 29, daysEmployed = 1
+    const emp = makeEmployee({ joiningDate: '2026-11-30' });
+    const attendance: AttendanceRecord[] = [
+      { employeeId: emp.id, date: '2026-11-30', status: 'present', updatedAt: '2026-11-30' },
+    ];
+
+    const row = computePayrollRow({
+      employee: emp,
+      month: '2026-11',
+      attendance,
+      advances: [],
+      settings: defaultSettings,
+    });
+
+    expect(row.daysBeforeJoining).toBe(29);
+    expect(row.daysEmployed).toBe(1);
+    expect(row.proratedBaseSalary).toBe(rupeesToPaisa(1000)); // 100,000 paisa
+    expect(row.midMonthDeduction).toBe(0);
+    expect(row.absenceDeduction).toBe(0);
+    expect(row.netPay).toBe(rupeesToPaisa(1000));
+  });
+
+  it('calculates additive proration on day 31 of a 31-day month (divisor 30, Rs. 30,000) marked Present -> proratedBaseSalary = Rs. 1,000 (NOT Rs. 0)', () => {
+    // Joins on Oct 31: 31-day month, daysBeforeJoining = 30, daysEmployed = 1
+    const emp = makeEmployee({ joiningDate: '2026-10-31' });
+    // Oct 31 marked present
+    const attendance: AttendanceRecord[] = [
+      { employeeId: emp.id, date: '2026-10-31', status: 'present', updatedAt: '2026-10-31' },
+    ];
+
+    const row = computePayrollRow({
+      employee: emp,
+      month: '2026-10',
+      attendance,
+      advances: [],
+      settings: defaultSettings,
+    });
+
+    expect(row.daysBeforeJoining).toBe(30);
+    expect(row.daysEmployed).toBe(1);
+    expect(row.proratedBaseSalary).toBe(rupeesToPaisa(1000));
+    expect(row.midMonthDeduction).toBe(0);
+    expect(row.absenceDeduction).toBe(0);
+    expect(row.netPay).toBe(rupeesToPaisa(1000));
+  });
+
+  it('pays full base salary for full-month employee in a 31-day month (divisor 30) with 0 absences', () => {
+    const emp = makeEmployee({ joiningDate: '2026-01-01' });
+    // In Oct 2026: Saturdays are 3, 10, 17, 24, 31 (5 Saturdays). 26 working days.
+    const attendance: AttendanceRecord[] = [];
+    for (let d = 1; d <= 31; d++) {
+      if ([3, 10, 17, 24, 31].includes(d)) continue;
+      attendance.push({
+        employeeId: emp.id,
+        date: `2026-10-${d.toString().padStart(2, '0')}`,
+        status: 'present',
+        updatedAt: '2026-10-01',
+      });
+    }
+
+    const row = computePayrollRow({
+      employee: emp,
+      month: '2026-10',
+      attendance,
+      advances: [],
+      settings: defaultSettings,
+    });
+
+    expect(row.daysBeforeJoining).toBe(0);
+    expect(row.daysEmployed).toBe(31);
+    expect(row.proratedBaseSalary).toBe(emp.baseSalary);
+    expect(row.absenceDeduction).toBe(0);
+    expect(row.netPay).toBe(emp.baseSalary);
+  });
+
+  it('getUnmarkedPastDays ignores days before joiningDate, weekly off days, and future dates', () => {
+    const empActive = makeEmployee({ id: 'emp-active', fullName: 'Active Emp', joiningDate: '2026-11-16' });
+    const empArchived = makeEmployee({ id: 'emp-archived', fullName: 'Archived Emp', joiningDate: '2026-11-01', archivedAt: '2026-11-10T00:00:00Z' });
+    const empInactive = makeEmployee({ id: 'emp-inactive', fullName: 'Inactive Emp', joiningDate: '2026-11-01', status: 'inactive' });
+
+    // Nov 2026: 30 days. Saturdays: 7, 14, 21, 28.
+    // Active emp joined Nov 16.
+    // Mark present on Nov 16 and Nov 17.
+    // Nov 18 (Wed), Nov 19 (Thu), Nov 20 (Fri) are unmarked working days <= referenceDate (Nov 20).
+    // Nov 21 is Saturday (weekly off).
+    // Nov 22..30 are future relative to referenceDate Nov 20.
+    const attendance: AttendanceRecord[] = [
+      { employeeId: empActive.id, date: '2026-11-16', status: 'present', updatedAt: '2026-11-16' },
+      { employeeId: empActive.id, date: '2026-11-17', status: 'present', updatedAt: '2026-11-17' },
+    ];
+
+    const unmarked = getUnmarkedPastDays({
+      employees: [empActive, empArchived, empInactive],
+      month: '2026-11',
+      attendance,
+      settings: defaultSettings,
+      referenceDate: '2026-11-20',
+    });
+
+    // Should ONLY contain empActive for Nov 18, 19, 20
+    expect(unmarked).toHaveLength(3);
+    expect(unmarked).toEqual([
+      { employeeId: 'emp-active', employeeName: 'Active Emp', date: '2026-11-18' },
+      { employeeId: 'emp-active', employeeName: 'Active Emp', date: '2026-11-19' },
+      { employeeId: 'emp-active', employeeName: 'Active Emp', date: '2026-11-20' },
+    ]);
   });
 });

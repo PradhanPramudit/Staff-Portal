@@ -26,8 +26,8 @@ export const PayrollTable: React.FC<PayrollTableProps> = ({
   // Totals for footer
   const totals = rows.reduce(
     (acc, r) => ({
-      baseSalary: acc.baseSalary + r.baseSalary,
-      absenceDeductions: acc.absenceDeductions + r.absenceDeduction + r.midMonthDeduction,
+      baseSalary: acc.baseSalary + (r.proratedBaseSalary ?? r.baseSalary),
+      absenceDeductions: acc.absenceDeductions + r.absenceDeduction + (r.midMonthDeduction || 0),
       halfDayDeductions: acc.halfDayDeductions + r.halfDayDeduction,
       advanceRecoveries: acc.advanceRecoveries + r.advanceRecovery,
       bonuses: acc.bonuses + r.bonus,
@@ -69,7 +69,7 @@ export const PayrollTable: React.FC<PayrollTableProps> = ({
           </thead>
           <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 font-mono">
             {rows.map((r) => {
-              const absenceTotal = r.absenceDeduction + r.midMonthDeduction;
+              const absenceTotal = r.absenceDeduction;
 
               return (
                 <tr
@@ -96,10 +96,30 @@ export const PayrollTable: React.FC<PayrollTableProps> = ({
 
                   {/* Base Salary */}
                   <td className="px-3 py-2.5 text-right text-zinc-800 dark:text-zinc-200 tabular-nums">
-                    {formatPaisa(r.baseSalary, {
-                      currencySymbol: settings.currencySymbol,
-                      numberFormat: settings.numberFormat,
-                    })}
+                    {r.daysBeforeJoining > 0 ? (
+                      <div>
+                        <div>
+                          {formatPaisa(r.proratedBaseSalary ?? r.baseSalary, {
+                            currencySymbol: settings.currencySymbol,
+                            numberFormat: settings.numberFormat,
+                          })}
+                        </div>
+                        <div
+                          className="text-[10px] text-zinc-400 dark:text-zinc-500 font-sans cursor-help"
+                          title={`Full monthly base: ${formatPaisa(r.baseSalary, {
+                            currencySymbol: settings.currencySymbol,
+                            numberFormat: settings.numberFormat,
+                          })}`}
+                        >
+                          Prorated ({r.daysEmployed ?? (r.totalDaysInMonth - r.daysBeforeJoining)}/{r.totalDaysInMonth} days)
+                        </div>
+                      </div>
+                    ) : (
+                      formatPaisa(r.baseSalary, {
+                        currencySymbol: settings.currencySymbol,
+                        numberFormat: settings.numberFormat,
+                      })
+                    )}
                   </td>
 
                   {/* Payable Days */}

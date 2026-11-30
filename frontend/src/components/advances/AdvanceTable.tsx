@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search,
   MoreVertical,
@@ -34,6 +34,32 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [employeeFilter, setEmployeeFilter] = useState<string>('all');
   const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openActionId) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node) &&
+        !(e.target as HTMLElement).closest('[data-action-btn]')
+      ) {
+        setOpenActionId(null);
+        setMenuPos(null);
+      }
+    };
+    const handleScroll = () => {
+      setOpenActionId(null);
+      setMenuPos(null);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [openActionId]);
 
   const empMap = useMemo(() => {
     const map = new Map<string, Employee>();
@@ -129,7 +155,7 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                     <th className="px-4 py-2.5 text-center">Plan</th>
                     <th className="px-4 py-2.5 text-center">Status</th>
                     <th className="px-4 py-2.5">Remarks</th>
-                    <th className="px-4 py-2.5 text-right w-16">Actions</th>
+                    <th className="px-4 py-2.5 text-right w-16 sticky right-0 z-10 bg-zinc-50 dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -140,7 +166,7 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                     return (
                       <tr
                         key={adv.id}
-                        className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+                        className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors group"
                       >
                         <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                           <div>{emp?.fullName || 'Unknown'}</div>
@@ -201,78 +227,98 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                         </td>
 
                         {/* Action menu */}
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right sticky right-0 z-10 bg-white dark:bg-zinc-900 group-hover:bg-zinc-50/80 dark:group-hover:bg-zinc-800/40 border-l border-zinc-200 dark:border-zinc-800">
                           <div className="relative inline-block text-left">
                             <button
-                              onClick={() =>
-                                setOpenActionId(openActionId === adv.id ? null : adv.id)
-                              }
+                              data-action-btn="true"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (openActionId === adv.id) {
+                                  setOpenActionId(null);
+                                  setMenuPos(null);
+                                } else {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const openUpwards = spaceBelow < 180;
+                                  setMenuPos({
+                                    ...(openUpwards
+                                      ? { bottom: window.innerHeight - rect.top + 4 }
+                                      : { top: rect.bottom + 4 }),
+                                    right: window.innerWidth - rect.right,
+                                  });
+                                  setOpenActionId(adv.id);
+                                }
+                              }}
                               className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                               aria-label="Actions"
                             >
                               <MoreVertical className="w-4 h-4" />
                             </button>
 
-                            {openActionId === adv.id && (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-20 pointer-events-none"
-                                  onClick={() => setOpenActionId(null)}
-                                />
-                                <div className={`absolute right-0 w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop py-1 z-30 text-xs text-left ${
-                                  filteredAdvances.indexOf(adv) >= filteredAdvances.length - 2
-                                    ? 'bottom-full mb-1'
-                                    : 'mt-1'
-                                }`}>
-                                  {adv.status === 'pending' && (
-                                    <>
-                                      <button
-                                        onClick={() => {
-                                          setOpenActionId(null);
-                                          onStatusChange(adv, 'approved');
-                                        }}
-                                        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-                                      >
-                                        <CheckCircle className="w-3.5 h-3.5" />
-                                        <span>Approve</span>
-                                      </button>
-                                      <button
-                                        onClick={() => {
-                                          setOpenActionId(null);
-                                          onStatusChange(adv, 'rejected');
-                                        }}
-                                        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-300"
-                                      >
-                                        <XCircle className="w-3.5 h-3.5" />
-                                        <span>Reject</span>
-                                      </button>
-                                      <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
-                                    </>
-                                  )}
+                            {openActionId === adv.id && menuPos && (
+                              <div
+                                ref={menuRef}
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                  position: 'fixed',
+                                  ...(menuPos.top !== undefined ? { top: `${menuPos.top}px` } : {}),
+                                  ...(menuPos.bottom !== undefined ? { bottom: `${menuPos.bottom}px` } : {}),
+                                  right: `${menuPos.right}px`,
+                                }}
+                                className="w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop py-1 z-50 text-xs text-left"
+                              >
+                                {adv.status === 'pending' && (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setOpenActionId(null);
+                                        setMenuPos(null);
+                                        onStatusChange(adv, 'approved');
+                                      }}
+                                      className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+                                    >
+                                      <CheckCircle className="w-3.5 h-3.5" />
+                                      <span>Approve</span>
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setOpenActionId(null);
+                                        setMenuPos(null);
+                                        onStatusChange(adv, 'rejected');
+                                      }}
+                                      className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-300"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>Reject</span>
+                                    </button>
+                                    <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+                                  </>
+                                )}
 
-                                  <button
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      onEdit(adv);
-                                    }}
-                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                    <span>Edit</span>
-                                  </button>
+                                <button
+                                  onClick={() => {
+                                    setOpenActionId(null);
+                                    setMenuPos(null);
+                                    onEdit(adv);
+                                  }}
+                                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </button>
 
-                                  <button
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      onDelete(adv);
-                                    }}
-                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Delete</span>
-                                  </button>
-                                </div>
-                              </>
+                                <button
+                                  onClick={() => {
+                                    setOpenActionId(null);
+                                    setMenuPos(null);
+                                    onDelete(adv);
+                                  }}
+                                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
                             )}
                           </div>
                         </td>

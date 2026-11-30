@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, CheckCheck, Keyboard, AlertCircle } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { todayISO, formatDisplayDate } from '../../lib/dates';
 import type { Employee, AttendanceRecord, AttendanceStatus, ISODate } from '../../types';
 
 export interface MarkingSheetProps {
@@ -65,6 +66,9 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
 
+  const isFuture = date > todayISO();
+  const formattedDate = formatDisplayDate(date);
+
   // Initialize or re-sync local state when attendance / employees / date change
   useEffect(() => {
     const map = new Map<string, { status?: AttendanceStatus; note?: string }>();
@@ -81,6 +85,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   // Set status for an employee
   const handleSetStatus = useCallback(
     (employeeId: string, status: AttendanceStatus) => {
+      if (isFuture) return;
       setLocalMap((prev) => {
         const next = new Map(prev);
         const existing = next.get(employeeId) || {};
@@ -89,11 +94,12 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
       });
       setHasChanges(true);
     },
-    []
+    [isFuture]
   );
 
   // Set note
   const handleSetNote = (employeeId: string, note: string) => {
+    if (isFuture) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       const existing = next.get(employeeId) || {};
@@ -105,6 +111,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   // "Mark all present" button
   const handleMarkAllPresent = () => {
+    if (isFuture) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       for (const emp of employees) {
@@ -120,6 +127,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   // Keyboard navigation listener (P, A, H, L, ArrowUp, ArrowDown)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isFuture) return;
       // Don't intercept if user is typing in an input field
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
@@ -158,7 +166,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [employees, focusedRowIndex, handleSetStatus]);
+  }, [employees, focusedRowIndex, handleSetStatus, isFuture]);
 
   // Scroll focused row into view
   useEffect(() => {
@@ -170,6 +178,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   // Save changes
   const handleSave = async () => {
+    if (isFuture) return;
     setSaving(true);
     try {
       const recordsToSave: Array<Omit<AttendanceRecord, 'updatedAt'>> = [];
@@ -200,12 +209,23 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Future date warning banner */}
+      {isFuture && (
+        <div className="p-3.5 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="font-medium">
+            Cannot record attendance for future dates ({formattedDate}).
+          </span>
+        </div>
+      )}
+
       {/* Top action & shortcut hints bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Button
             variant="secondary"
             size="sm"
+            disabled={isFuture}
             icon={<CheckCheck className="w-3.5 h-3.5 text-accent-600" />}
             onClick={handleMarkAllPresent}
           >
@@ -234,7 +254,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
             size="sm"
             icon={<Check className="w-3.5 h-3.5" />}
             loading={saving}
-            disabled={!hasChanges && markedCount === 0}
+            disabled={isFuture || (!hasChanges && markedCount === 0)}
             onClick={handleSave}
           >
             {hasChanges ? 'Save Attendance' : 'Saved'}
@@ -331,16 +351,24 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                             <button
                               key={st}
                               type="button"
+                              disabled={isFuture}
                               onClick={() => {
+                                if (isFuture) return;
                                 setFocusedRowIndex(index);
                                 handleSetStatus(emp.id, st);
                               }}
                               className={`px-2.5 py-1 rounded text-xs font-semibold border transition-all select-none ${
-                                active
+                                isFuture
+                                  ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60 text-zinc-400 dark:text-zinc-500 border-zinc-200 dark:border-zinc-700'
+                                  : active
                                   ? cfg.activeClass
                                   : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                               }`}
-                              title={`${cfg.label} (Press ${cfg.key})`}
+                              title={
+                                isFuture
+                                  ? `Cannot record attendance for future dates (${formattedDate})`
+                                  : `${cfg.label} (Press ${cfg.key})`
+                              }
                             >
                               <span>{cfg.label}</span>
                             </button>
@@ -354,19 +382,29 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                       {editingNoteFor === emp.id || item?.note ? (
                         <input
                           type="text"
+                          disabled={isFuture}
                           value={item?.note || ''}
-                          placeholder="Add note (e.g. sick leave, late)"
+                          placeholder={isFuture ? 'Disabled for future dates' : 'Add note (e.g. sick leave, late)'}
                           onChange={(e) => handleSetNote(emp.id, e.target.value)}
                           onBlur={() => {
                             if (!item?.note?.trim()) setEditingNoteFor(null);
                           }}
-                          className="w-full text-xs px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-accent-600"
+                          className={`w-full text-xs px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-accent-600 ${
+                            isFuture ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60' : ''
+                          }`}
                         />
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setEditingNoteFor(emp.id)}
-                          className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 text-xs italic"
+                          disabled={isFuture}
+                          onClick={() => {
+                            if (!isFuture) setEditingNoteFor(emp.id);
+                          }}
+                          className={`text-xs italic ${
+                            isFuture
+                              ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
+                              : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                          }`}
                         >
                           + Add note
                         </button>

@@ -78,6 +78,8 @@ export interface PayrollRow {
   weeklyOffDays: number;
   unmarkedDays: number;
   daysBeforeJoining: number; // unpaid mid-month joiner days
+  daysEmployed: number; // days in month >= joiningDate
+  proratedBaseSalary: Paisa; // equals baseSalary for full-month staff; additive prorated amount for mid-month joiners
   absenceDeduction: Paisa;
   halfDayDeduction: Paisa;
   midMonthDeduction: Paisa;

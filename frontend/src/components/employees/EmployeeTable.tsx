@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search,
   ArrowUpDown,
@@ -38,6 +38,32 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
 
   // Active dropdown action menu per row
   const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openActionId) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node) &&
+        !(e.target as HTMLElement).closest('[data-action-btn]')
+      ) {
+        setOpenActionId(null);
+        setMenuPos(null);
+      }
+    };
+    const handleScroll = () => {
+      setOpenActionId(null);
+      setMenuPos(null);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [openActionId]);
 
   const departments = useMemo(() => {
     const set = new Set<string>();
@@ -186,7 +212,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                       </div>
                     </th>
                     <th className="px-4 py-2.5 text-center">Status</th>
-                    <th className="px-4 py-2.5 text-right w-20">Actions</th>
+                    <th className="px-4 py-2.5 text-right w-20 sticky right-0 z-10 bg-zinc-50 dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -194,7 +220,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                     <tr
                       key={emp.id}
                       onClick={() => navigate(`/employees/${emp.id}`)}
-                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 cursor-pointer transition-colors"
+                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 cursor-pointer transition-colors group"
                     >
                       <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                         <div className="flex items-center gap-2">
@@ -224,30 +250,52 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                         {employeeStatusBadge(emp.status)}
                       </td>
                       <td
-                        className="px-4 py-3 text-right"
+                        className="px-4 py-3 text-right sticky right-0 z-10 bg-white dark:bg-zinc-900 group-hover:bg-zinc-50/80 dark:group-hover:bg-zinc-800/40 border-l border-zinc-200 dark:border-zinc-800"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="relative inline-block text-left">
                           <button
-                            onClick={() =>
-                              setOpenActionId(openActionId === emp.id ? null : emp.id)
-                            }
+                            data-action-btn="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (openActionId === emp.id) {
+                                setOpenActionId(null);
+                                setMenuPos(null);
+                              } else {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const spaceBelow = window.innerHeight - rect.bottom;
+                                const openUpwards = spaceBelow < 160;
+                                setMenuPos({
+                                  ...(openUpwards
+                                    ? { bottom: window.innerHeight - rect.top + 4 }
+                                    : { top: rect.bottom + 4 }),
+                                  right: window.innerWidth - rect.right,
+                                });
+                                setOpenActionId(emp.id);
+                              }
+                            }}
                             className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                             aria-label="More actions"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>
 
-                          {openActionId === emp.id && (
-                            <>
-                              <div
-                                className="fixed inset-0 z-20"
-                                onClick={() => setOpenActionId(null)}
-                              />
-                              <div className="absolute right-0 mt-1 w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop py-1 z-30 text-xs text-left">
+                          {openActionId === emp.id && menuPos && (
+                            <div
+                              ref={menuRef}
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                position: 'fixed',
+                                ...(menuPos.top !== undefined ? { top: `${menuPos.top}px` } : {}),
+                                ...(menuPos.bottom !== undefined ? { bottom: `${menuPos.bottom}px` } : {}),
+                                right: `${menuPos.right}px`,
+                              }}
+                              className="w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop py-1 z-50 text-xs text-left"
+                            >
                                 <button
                                   onClick={() => {
                                     setOpenActionId(null);
+                                    setMenuPos(null);
                                     navigate(`/employees/${emp.id}`);
                                   }}
                                   className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
@@ -258,6 +306,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                 <button
                                   onClick={() => {
                                     setOpenActionId(null);
+                                    setMenuPos(null);
                                     onEdit(emp);
                                   }}
                                   className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
@@ -269,6 +318,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                 <button
                                   onClick={() => {
                                     setOpenActionId(null);
+                                    setMenuPos(null);
                                     onArchive(emp);
                                   }}
                                   className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
@@ -277,7 +327,6 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                   <span>Archive</span>
                                 </button>
                               </div>
-                            </>
                           )}
                         </div>
                       </td>

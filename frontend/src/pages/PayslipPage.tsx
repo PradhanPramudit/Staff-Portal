@@ -14,7 +14,7 @@ import {
 } from '../lib/storage';
 import { computePayrollRow } from '../lib/payroll';
 import { formatPaisa, paisaToRupees, rupeesToWords } from '../lib/money';
-import { formatDisplayMonth, formatDisplayDate } from '../lib/dates';
+import { formatDisplayMonth, formatDisplayDate, getMonthInterval, todayISO } from '../lib/dates';
 import { navigate } from '../lib/router';
 import type { Employee, Settings, MonthKey, PayrollRow } from '../types';
 
@@ -63,6 +63,10 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
       // If not finalized, compute live row
       if (emp && s) {
         const adj = adjs.find((a) => a.employeeId === employeeId);
+        const isCurrentMonth = month === todayISO().slice(0, 7);
+        const { end } = getMonthInterval(month);
+        const monthEndISO = end.toISOString().slice(0, 10);
+        const referenceDate = isCurrentMonth ? todayISO() : monthEndISO;
         const computed = computePayrollRow({
           employee: emp,
           month,
@@ -70,6 +74,7 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
           advances: advs,
           adjustment: adj,
           settings: s,
+          referenceDate,
         });
         setRow(computed);
         setIsFinalized(false);
@@ -123,7 +128,7 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
     );
   }
 
-  const absenceTotal = row.absenceDeduction + row.midMonthDeduction;
+  const absenceTotal = row.absenceDeduction;
 
   return (
     <div>
@@ -245,9 +250,13 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
               </div>
               <div className="p-3.5 space-y-2.5 font-mono">
                 <div className="flex justify-between">
-                  <span className="text-zinc-600 font-sans">Monthly Base Salary</span>
+                  <span className="text-zinc-600 font-sans">
+                    {row.daysBeforeJoining > 0
+                      ? `Base Salary (Prorated ${row.daysEmployed ?? (row.totalDaysInMonth - row.daysBeforeJoining)}/${row.totalDaysInMonth} d)`
+                      : 'Monthly Base Salary'}
+                  </span>
                   <span className="font-medium">
-                    {formatPaisa(row.baseSalary, { currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })}
+                    {formatPaisa(row.proratedBaseSalary ?? row.baseSalary, { currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })}
                   </span>
                 </div>
                 {row.bonus > 0 && (
@@ -276,12 +285,22 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
               <div className="p-3.5 space-y-2.5 font-mono">
                 <div className="flex justify-between">
                   <span className="text-zinc-600 font-sans">
-                    Absence Deduction ({row.absentDays + row.unmarkedDays + row.daysBeforeJoining} d)
+                    Absence Deduction ({row.absentDays + row.unmarkedDays} d)
                   </span>
-                  <span className={absenceTotal > 0 ? 'text-red-600 font-medium' : 'text-zinc-400'}>
-                    {absenceTotal > 0 ? `−${formatPaisa(absenceTotal, { currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })}` : '—'}
+                  <span className={row.absenceDeduction > 0 ? 'text-red-600 font-medium' : 'text-zinc-400'}>
+                    {row.absenceDeduction > 0 ? `−${formatPaisa(row.absenceDeduction, { currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })}` : '—'}
                   </span>
                 </div>
+                {row.midMonthDeduction > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-600 font-sans">
+                      Pre-Joining Days Deduction ({row.daysBeforeJoining} d)
+                    </span>
+                    <span className="text-red-600 font-medium">
+                      −{formatPaisa(row.midMonthDeduction, { currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-zinc-600 font-sans">Half-Day Deduction ({row.halfDays} d)</span>
                   <span className={row.halfDayDeduction > 0 ? 'text-red-600 font-medium' : 'text-zinc-400'}>
