@@ -218,7 +218,7 @@ export async function archiveEmployee(id: string): Promise<Employee> {
 
 export async function restoreEmployee(id: string): Promise<Employee> {
   try {
-    const updated = await api.updateEmployee(id, { archivedAt: undefined });
+    const updated = await api.updateEmployee(id, { archivedAt: null });
     await logActivity('employee_restored', `Restored employee: ${updated.fullName}`);
     const list = await listEmployees({ includeArchived: true });
     const idx = list.findIndex((e) => e.id === id);
@@ -229,7 +229,7 @@ export async function restoreEmployee(id: string): Promise<Employee> {
     const list = await listEmployees({ includeArchived: true });
     const idx = list.findIndex((e) => e.id === id);
     if (idx === -1) throw new Error('Employee not found');
-    delete list[idx].archivedAt;
+    list[idx].archivedAt = null;
     list[idx].updatedAt = new Date().toISOString();
     writeJSON(KEYS.employees, list);
     await logActivity('employee_restored', `Restored employee: ${list[idx].fullName}`);
@@ -242,20 +242,24 @@ export async function restoreEmployee(id: string): Promise<Employee> {
 // ============================================================================
 
 export async function getAttendanceForDate(date: ISODate): Promise<AttendanceRecord[]> {
-  const list = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
-  return list.filter((r) => r.date === date);
+  try {
+    const list = await api.getAttendanceByDate(date);
+    cacheJSON(KEYS.attendance, list);
+    return list;
+  } catch {
+    const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
+    return stored.filter((r) => r.date === date);
+  }
 }
 
 export async function getAttendanceForMonth(month: MonthKey): Promise<AttendanceRecord[]> {
   try {
     const list = await api.listAttendance(month);
-    const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
-    const merged = [...stored.filter((r) => !r.date.startsWith(month)), ...list];
-    cacheJSON(KEYS.attendance, merged);
+    cacheJSON(KEYS.attendance, list);
     return list;
   } catch {
-    const list = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
-    return list.filter((r) => r.date.startsWith(month));
+    const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
+    return stored.filter((r) => r.date.startsWith(month));
   }
 }
 
@@ -263,12 +267,23 @@ export async function getAttendanceForEmployee(
   employeeId: string,
   month?: MonthKey
 ): Promise<AttendanceRecord[]> {
-  const list = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
-  return list.filter((r) => {
-    if (r.employeeId !== employeeId) return false;
-    if (month && !r.date.startsWith(month)) return false;
-    return true;
-  });
+  try {
+    if (month) {
+      const list = await api.getAttendanceByEmployee(employeeId, month);
+      cacheJSON(KEYS.attendance, list);
+      return list;
+    }
+    const list = await api.getAttendanceByEmployee(employeeId);
+    cacheJSON(KEYS.attendance, list);
+    return list;
+  } catch {
+    const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
+    return stored.filter((r) => {
+      if (r.employeeId !== employeeId) return false;
+      if (month && !r.date.startsWith(month)) return false;
+      return true;
+    });
+  }
 }
 
 export async function setAttendance(record: Omit<AttendanceRecord, 'updatedAt'>): Promise<AttendanceRecord> {
@@ -366,7 +381,10 @@ export async function saveAdvance(
       writeJSON(KEYS.advances, list);
       return created;
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listAdvances();
     const now = new Date().toISOString();
     if (data.id) {
@@ -396,7 +414,10 @@ export async function updateAdvanceStatus(id: string, status: Advance['status'])
     if (idx >= 0) list[idx] = updated;
     writeJSON(KEYS.advances, list);
     return updated;
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listAdvances();
     const idx = list.findIndex((a) => a.id === id);
     if (idx === -1) throw new Error('Advance not found');
@@ -413,7 +434,10 @@ export async function deleteAdvance(id: string): Promise<void> {
     await api.deleteAdvance(id);
     const list = await listAdvances();
     writeJSON(KEYS.advances, list.filter((a) => a.id !== id));
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listAdvances();
     writeJSON(KEYS.advances, list.filter((a) => a.id !== id));
   }
@@ -467,16 +491,26 @@ export async function getPayrollMonth(month: MonthKey): Promise<PayrollMonth | n
     return pm;
   } catch (err) {
     if (err instanceof api.ApiError && err.status === 404) {
-      const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
-      return list.find((m) => m.month === month) || null;
+      return null; // Do NOT fall back to stale localStorage for payroll months
     }
-    const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
-    return list.find((m) => m.month === month) || null;
+    // For other errors, return null instead of stale data
+    return null;
+  }
+}
+
+export async function listPayrollMonths(): Promise<PayrollMonth[]> {
+  try {
+    const list = await api.listPayrollMonths();
+    cacheJSON(KEYS.payrollMonths, list);
+    return list;
+  } catch {
+    return readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
   }
 }
 
 export async function finalizePayrollMonth(month: MonthKey, rows: import('../types').PayrollRow[]): Promise<PayrollMonth> {
   const advances = await listAdvances();
+  const updatedAdvances: Array<{ id: string; recovered: number; status?: 'approved' | 'deducted' }> = [];
   for (const r of rows) {
     if (r.advanceRecovery > 0) {
       let remainingToApply = r.advanceRecovery;
@@ -488,6 +522,7 @@ export async function finalizePayrollMonth(month: MonthKey, rows: import('../typ
             adv.recovered = (adv.recovered || 0) + deduction;
             remainingToApply -= deduction;
             if (adv.recovered >= adv.amount) adv.status = 'deducted';
+            updatedAdvances.push({ id: adv.id, recovered: adv.recovered, status: adv.status });
           }
         }
       }
@@ -495,6 +530,10 @@ export async function finalizePayrollMonth(month: MonthKey, rows: import('../typ
   }
   writeJSON(KEYS.advances, advances);
   try {
+    // Persist advance recovery updates to PostgreSQL
+    if (updatedAdvances.length > 0) {
+      await api.updateAdvancesFromPayroll({ advances: updatedAdvances });
+    }
     const entry = await api.finalizePayrollMonth(month, true, rows);
     const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
     const idx = list.findIndex((m) => m.month === month);
@@ -503,7 +542,11 @@ export async function finalizePayrollMonth(month: MonthKey, rows: import('../typ
     writeJSON(KEYS.payrollMonths, list);
     await logActivity('payroll_finalized', `Finalized payroll for ${month}`);
     return entry;
-  } catch {
+  } catch (err) {
+    // Rethrow ApiError to allow proper error handling upstream
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
     const now = new Date().toISOString();
     const entry: PayrollMonth = { month, finalized: true, finalizedAt: now, rows };
@@ -517,9 +560,11 @@ export async function finalizePayrollMonth(month: MonthKey, rows: import('../typ
 }
 
 export async function unlockPayrollMonth(month: MonthKey): Promise<void> {
-  const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
-  const target = list.find((m) => m.month === month);
+  // Fetch from API first (fall back to localStorage only if API unreachable)
+  const target = await getPayrollMonth(month) || readJSON<PayrollMonth[] | null>(KEYS.payrollMonths, null)?.find((m) => m.month === month);
   if (!target) return;
+
+  const revertedAdvances: Array<{ id: string; recovered: number; status?: 'approved' | 'deducted' }> = [];
 
   if (target.rows) {
     const advances = await listAdvances();
@@ -530,9 +575,18 @@ export async function unlockPayrollMonth(month: MonthKey): Promise<void> {
           const adv = advances[i];
           if (adv.employeeId === r.employeeId && (adv.recovered || 0) > 0 && toRevert > 0) {
             const revertAmount = Math.min(adv.recovered, toRevert);
+            const oldRecovered = adv.recovered;
             adv.recovered -= revertAmount;
             toRevert -= revertAmount;
-            if (adv.status === 'deducted') adv.status = 'approved';
+            // Track reverted advances for PostgreSQL sync (only for approved/deducted)
+            if (oldRecovered > 0 && (adv.recovered || 0) < oldRecovered) {
+              const newStatus = adv.recovered >= adv.amount ? 'deducted' : 'approved';
+              revertedAdvances.push({
+                id: adv.id,
+                recovered: adv.recovered,
+                status: newStatus,
+              });
+            }
           }
         }
       }
@@ -541,11 +595,17 @@ export async function unlockPayrollMonth(month: MonthKey): Promise<void> {
   }
 
   try {
+    // Persist advance recovery reverts to PostgreSQL
+    if (revertedAdvances.length > 0) {
+      await api.updateAdvancesFromPayroll({ advances: revertedAdvances });
+    }
     await api.finalizePayrollMonth(month, false);
+    const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
     const updated = list.filter((m) => m.month !== month);
     writeJSON(KEYS.payrollMonths, updated);
     await logActivity('payroll_unlocked', `Unlocked payroll for ${month}`);
   } catch {
+    const list = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
     const updated = list.filter((m) => m.month !== month);
     writeJSON(KEYS.payrollMonths, updated);
     await logActivity('payroll_unlocked', `Unlocked payroll for ${month}`);
@@ -557,8 +617,14 @@ export async function unlockPayrollMonth(month: MonthKey): Promise<void> {
 // ============================================================================
 
 export async function listActivities(limit = 10): Promise<ActivityEntry[]> {
-  const list = readJSON<ActivityEntry[]>(KEYS.activities, []);
-  return list.slice(0, limit);
+  try {
+    const list = await api.listActivities(limit);
+    cacheJSON(KEYS.activities, list);
+    return list;
+  } catch {
+    const stored = readJSON<ActivityEntry[]>(KEYS.activities, []);
+    return stored.slice(0, limit);
+  }
 }
 
 export async function logActivity(
@@ -566,18 +632,32 @@ export async function logActivity(
   message: string,
   meta?: Record<string, unknown>
 ): Promise<void> {
-  const list = readJSON<ActivityEntry[]>(KEYS.activities, []);
-  const entry: ActivityEntry = {
-    id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    at: new Date().toISOString(),
-    type,
-    message,
-    meta,
-  };
-  list.unshift(entry);
-  // Keep last 100 activities
-  if (list.length > 100) list.length = 100;
-  writeJSON(KEYS.activities, list);
+  // Try to create on API first (for persistence across browsers/origins)
+  try {
+    await api.createActivity({ id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, type, message, meta });
+  } catch {
+    // Fallback to localStorage if API fails
+    const list = readJSON<ActivityEntry[]>(KEYS.activities, []);
+    const entry: ActivityEntry = {
+      id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      at: new Date().toISOString(),
+      type,
+      message,
+      meta,
+    };
+    list.unshift(entry);
+    // Keep last 100 activities
+    if (list.length > 100) list.length = 100;
+    writeJSON(KEYS.activities, list);
+    return;
+  }
+  // Sync local cache after successful API creation
+  try {
+    const list = await api.listActivities(100);
+    cacheJSON(KEYS.activities, list);
+  } catch {
+    // Ignore cache sync errors
+  }
 }
 
 // ============================================================================
@@ -587,10 +667,13 @@ export async function logActivity(
 export async function exportAllData(): Promise<BackupData> {
   const settings = await getSettings();
   const employees = await listEmployees({ includeArchived: true });
-  const attendance = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
+  // Fetch from API with localStorage fallback
+  const attendance = await api.listAttendance().catch(() => readJSON<AttendanceRecord[]>(KEYS.attendance, []));
   const advances = await listAdvances();
-  const adjustments = readJSON<PayrollAdjustment[]>(KEYS.adjustments, []);
-  const payrollMonths = readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
+  // Fetch from API with localStorage fallback
+  const adjustments = await api.listAdjustments().catch(() => readJSON<PayrollAdjustment[]>(KEYS.adjustments, []));
+  // Fetch from API with localStorage fallback
+  const payrollMonths = await api.listPayrollMonths().catch(() => readJSON<PayrollMonth[]>(KEYS.payrollMonths, []));
   const activities = await listActivities(100);
 
   return {
@@ -608,16 +691,8 @@ export async function exportAllData(): Promise<BackupData> {
 
 export async function importAllData(data: BackupData): Promise<void> {
   try {
-    await api.getSettingsFromAPI();
-    if (data.settings) await api.updateSettingsOnAPI(data.settings);
-    writeJSON(KEYS.settings, data.settings ?? {});
-    writeJSON(KEYS.employees, data.employees ?? []);
-    writeJSON(KEYS.attendance, data.attendance ?? []);
-    writeJSON(KEYS.advances, data.advances ?? []);
-    writeJSON(KEYS.adjustments, data.adjustments ?? []);
-    writeJSON(KEYS.payrollMonths, data.payrollMonths ?? []);
-    writeJSON(KEYS.activities, data.activities ?? []);
-  } catch {
+    await api.importBackup(data);
+    // On success, update localStorage with imported data
     if (data.settings) writeJSON(KEYS.settings, data.settings);
     if (data.employees) writeJSON(KEYS.employees, data.employees);
     if (data.attendance) writeJSON(KEYS.attendance, data.attendance);
@@ -625,10 +700,25 @@ export async function importAllData(data: BackupData): Promise<void> {
     if (data.adjustments) writeJSON(KEYS.adjustments, data.adjustments);
     if (data.payrollMonths) writeJSON(KEYS.payrollMonths, data.payrollMonths);
     if (data.activities) writeJSON(KEYS.activities, data.activities);
+  } catch {
+    // API failed, fall back to localStorage-only import
+    if (data.settings) writeJSON(KEYS.settings, data.settings);
+    if (data.employees) writeJSON(KEYS.employees, data.employees);
+    if (data.attendance) writeJSON(KEYS.attendance, data.attendance);
+    if (data.advances) writeJSON(KEYS.advances, data.advances);
+    if (data.adjustments) writeJSON(KEYS.adjustments, data.adjustments);
+    if (data.payrollMonths) writeJSON(KEYS.payrollMonths, data.payrollMonths);
+    if (data.activities) writeJSON(KEYS.activities, data.activities);
+    throw new Error('Failed to import backup data');
   }
 }
 
 export async function resetAllData(): Promise<void> {
+  try {
+    await api.resetDatabase();
+  } catch {
+    // Backend not available, clear localStorage anyway
+  }
   for (const k of Object.values(KEYS)) localStorage.removeItem(k);
   localStorage.setItem(`${STORAGE_PREFIX}initialized`, 'reset');
   writeJSON(KEYS.settings, DEFAULT_SETTINGS);
@@ -636,15 +726,83 @@ export async function resetAllData(): Promise<void> {
 }
 
 /**
- * Bootstrap storage with sample data on first launch if empty
+ * Bootstrap storage with sample data on first launch if empty.
+ * Only seed sample data if backend is not available.
  */
 export async function ensureInitialized(): Promise<void> {
   if (typeof window === 'undefined') return;
   const flag = localStorage.getItem(`${STORAGE_PREFIX}initialized`);
   if (!flag) {
-    const sample = generateSampleData();
-    await importAllData(sample);
-    localStorage.setItem(`${STORAGE_PREFIX}initialized`, 'true');
+    try {
+      // Check if backend is available
+      await api.getHealth();
+      // Backend available - data should be populated by admin, don't seed sample data
+      localStorage.setItem(`${STORAGE_PREFIX}initialized`, 'true');
+    } catch {
+      // Backend not available - seed sample data
+      const sample = generateSampleData();
+      await importAllData(sample);
+      localStorage.setItem(`${STORAGE_PREFIX}initialized`, 'true');
+    }
+  }
+}
+
+// ============================================================================
+// WINDOW FOCUS SYNC (for cross-origin tab synchronization)
+// ============================================================================
+
+type FocusListener = () => Promise<void>;
+
+const focusListeners = new Set<FocusListener>();
+let focusDebounceTimer: NodeJS.Timeout | null = null;
+
+/**
+ * Subscribe to window focus events for automatic cross-origin sync.
+ * Call this during app initialization and whenever pages need fresh data.
+ */
+export function subscribeToWindowFocus(listener: FocusListener): () => void {
+  focusListeners.add(listener);
+
+  // If this is the first listener, set up the global handlers
+  if (focusListeners.size === 1) {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !focusDebounceTimer) {
+        focusDebounceTimer = setTimeout(() => {
+          focusDebounceTimer = null;
+          triggerFocusListeners();
+        }, 1000); // Debounce 1 second to avoid multiple rapid calls
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (!focusDebounceTimer) {
+        focusDebounceTimer = setTimeout(() => {
+          focusDebounceTimer = null;
+          triggerFocusListeners();
+        }, 1000);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+  }
+
+  return () => {
+    focusListeners.delete(listener);
+    if (focusListeners.size === 0) {
+      document.removeEventListener('visibilitychange', () => {});
+      window.removeEventListener('focus', () => {});
+    }
+  };
+}
+
+async function triggerFocusListeners() {
+  for (const listener of focusListeners) {
+    try {
+      await listener();
+    } catch (err) {
+      console.error('Window focus listener error:', err);
+    }
   }
 }
 

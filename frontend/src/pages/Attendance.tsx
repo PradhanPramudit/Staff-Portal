@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   CalendarCheck2,
   CalendarDays,
@@ -17,6 +17,7 @@ import {
   getAttendanceForMonth,
   setAttendanceBatch,
   getSettings,
+  getPayrollMonth,
   subscribeToStorage,
 } from '../lib/storage';
 import {
@@ -25,15 +26,19 @@ import {
   formatDisplayDate,
   isWeeklyOffDay,
   formatShortDate,
+  subDaysISO,
 } from '../lib/dates';
 import { format, subDays, addDays, parseISO } from 'date-fns';
 import { useToast } from '../hooks/useToast';
-import { navigate } from '../lib/router';
+import { navigate, useRoute } from '../lib/router';
 import type { Employee, AttendanceRecord, Settings, ISODate, MonthKey } from '../types';
+import { UnmarkedAttendanceBanner } from '../components/attendance/UnmarkedAttendanceBanner';
+import { getUnmarkedPastDays } from '../lib/payroll';
 
 export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
   onOpenMobileNav,
 }) => {
+  const route = useRoute();
   const [activeTab, setActiveTab] = useState<'daily' | 'monthly'>('daily');
   const [selectedDate, setSelectedDate] = useState<ISODate>(todayISO());
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(currentMonthKey());
@@ -42,22 +47,39 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [dailyAttendance, setDailyAttendance] = useState<AttendanceRecord[]>([]);
   const [monthlyAttendance, setMonthlyAttendance] = useState<AttendanceRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [payrollMonth, setPayrollMonth] = useState<import('../types').PayrollMonth | null>(null);
   const [loading, setLoading] = useState(true);
 
   const { success, error } = useToast();
 
+  // Initialize from route query date if provided
+  useEffect(() => {
+    const dateFromQuery = route.query['date'] as string | undefined;
+    if (dateFromQuery) {
+      // Validate date format (YYYY-MM-DD)
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      if (datePattern.test(dateFromQuery) && dateFromQuery <= todayISO()) {
+        setSelectedDate(dateFromQuery);
+        setSelectedMonth(dateFromQuery.slice(0, 7));
+        setActiveTab('daily');
+      }
+    }
+  }, [route.query['date']]);
+
   const loadData = useCallback(async () => {
     try {
-      const [empList, s, dayAtt, monthAtt] = await Promise.all([
+      const [empList, s, dayAtt, monthAtt, pm] = await Promise.all([
         listEmployees(),
         getSettings(),
         getAttendanceForDate(selectedDate),
         getAttendanceForMonth(selectedMonth),
+        getPayrollMonth(selectedMonth),
       ]);
       setEmployees(empList.filter((e) => e.status === 'active'));
       setSettings(s);
       setDailyAttendance(dayAtt);
       setMonthlyAttendance(monthAtt);
+      setPayrollMonth(pm);
     } catch (err) {
       console.error(err);
       error('Failed to load attendance records.');
@@ -107,6 +129,50 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
     }
   };
 
+  // Catch-up banner: show unmarked days from yesterday
+  const catchUpUnmarkedRecords = useMemo(() => {
+    if (!settings) {
+      return [];
+    }
+    const yesterdayISO = subDaysISO(todayISO(), 1);
+    // Guard: only compute if selected month matches yesterday's month
+    // Prevents comparing wrong month's attendance when switching tabs
+    if (selectedMonth !== yesterdayISO.slice(0, 7)) {
+      return [];
+    }
+    return getUnmarkedPastDays({
+      employees,
+      month: yesterdayISO.slice(0, 7),
+      attendance: monthlyAttendance,
+      settings,
+      referenceDate: yesterdayISO,
+    });
+  }, [employees, monthlyAttendance, settings, selectedMonth]);
+
+  const handleCatchUpMarkAllAbsent = async () => {
+    if (catchUpUnmarkedRecords.length === 0 || !settings) {
+      return;
+    }
+    const records = catchUpUnmarkedRecords.map((r) => ({
+      employeeId: r.employeeId,
+      date: r.date,
+      status: 'absent' as const,
+      note: 'Auto-marked absent from catch-up prompt',
+    }));
+    try {
+      await setAttendanceBatch(records);
+      success(`Marked ${records.length} unmarked record(s) as absent`);
+      await loadData();
+    } catch (err) {
+      console.error(err);
+      error('Failed to mark unmarked records as absent');
+    }
+  };
+
+  const handleCatchUpReviewDate = (date: ISODate) => {
+    navigate(`/attendance?date=${date}`);
+  };
+
   const weeklyOffDay = settings?.weeklyOff ?? 6;
   const isSelectedDateWeeklyOff = isWeeklyOffDay(selectedDate, weeklyOffDay);
   const isSelectedDateFuture = selectedDate > todayISO();
@@ -151,6 +217,15 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
       />
 
       <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
+        {/* Catch-up banner for unmarked past attendance */}
+        {catchUpUnmarkedRecords.length > 0 && (
+          <UnmarkedAttendanceBanner
+            unmarkedRecords={catchUpUnmarkedRecords}
+            onMarkAllAbsent={handleCatchUpMarkAllAbsent}
+            onReviewDate={handleCatchUpReviewDate}
+          />
+        )}
+
         {loading || !settings ? (
           <TableSkeleton rows={8} cols={5} />
         ) : employees.length === 0 ? (
@@ -221,6 +296,7 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
               employees={employees}
               attendance={dailyAttendance}
               isWeeklyOff={isSelectedDateWeeklyOff}
+              isLocked={Boolean(payrollMonth?.finalized)}
               onSaveBatch={handleSaveBatch}
             />
           </div>
@@ -232,6 +308,7 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
             employees={employees}
             attendance={monthlyAttendance}
             settings={settings}
+            isLocked={Boolean(payrollMonth?.finalized)}
           />
         )}
       </div>

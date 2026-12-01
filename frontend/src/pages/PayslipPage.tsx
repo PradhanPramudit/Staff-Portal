@@ -128,8 +128,6 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
     );
   }
 
-  const absenceTotal = row.absenceDeduction;
-
   return (
     <div>
       {/* Topbar: hidden on print */}

@@ -36,7 +36,7 @@ import {
   formatDisplayDate,
 } from '../lib/dates';
 import { useToast } from '../hooks/useToast';
-import { navigate } from '../lib/router';
+import { navigate, useRoute } from '../lib/router';
 import type {
   Employee,
   AttendanceRecord,
@@ -51,7 +51,14 @@ import type {
 export const PayrollPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   onOpenMobileNav,
 }) => {
-  const [selectedMonth, setSelectedMonth] = useState<MonthKey>(currentMonthKey());
+  const route = useRoute();
+  const [selectedMonth, setSelectedMonth] = useState<MonthKey>(() => {
+    const monthFromQuery = route.query['month'] as string | undefined;
+    if (monthFromQuery && /^\d{4}-\d{2}$/.test(monthFromQuery)) {
+      return monthFromQuery;
+    }
+    return currentMonthKey();
+  });
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [advances, setAdvances] = useState<Advance[]>([]);

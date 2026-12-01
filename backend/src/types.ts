@@ -17,7 +17,7 @@ export interface Employee {
   baseSalary: number;
   joiningDate: string;
   status: EmployeeStatus;
-  archivedAt?: string;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -68,4 +68,12 @@ export interface Settings {
   divisor: { mode: DivisorMode; custom: number };
   weeklyOff: number;
   theme: Theme;
+}
+
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  type: string;
+  message: string;
+  meta?: Record<string, unknown>;
 }

@@ -16,7 +16,7 @@ export interface Employee {
   baseSalary: Paisa;
   joiningDate: ISODate;
   status: EmployeeStatus;
-  archivedAt?: string;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -69,7 +69,7 @@ export interface PayrollRow {
   dailyRate: Paisa;
   totalDaysInMonth: number;
   calendarWorkingDays: number; // excluding weekly offs
-  payableDays: number; // present + paid_leave + holiday + weekly_off + 0.5*half_day
+  payableDays: number; // present + paid_leave + holiday + 0.5*half_day
   presentDays: number;
   absentDays: number;
   halfDays: number;
@@ -85,6 +85,7 @@ export interface PayrollRow {
   midMonthDeduction: Paisa;
   advanceRecovery: Paisa;
   advanceCarryForward: Paisa; // advance recovery that could not fit this month
+  advanceAllocations?: Array<{ advanceId: string; amount: Paisa }>; // exact allocations for each advance
   bonus: Paisa;
   otherDeductions: Paisa;
   grossEarnings: Paisa; // base + bonus

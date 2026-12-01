@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   ArrowUpDown,
@@ -6,6 +7,7 @@ import {
   Pencil,
   Archive,
   Eye,
+  RotateCcw,
 } from 'lucide-react';
 import { employeeStatusBadge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
@@ -16,9 +18,11 @@ import type { Employee, Settings } from '../../types';
 
 export interface EmployeeTableProps {
   employees: Employee[];
+  allEmployees?: Employee[];
   settings: Settings;
   onEdit: (employee: Employee) => void;
   onArchive: (employee: Employee) => void;
+  onRestore?: (employee: Employee) => void;
 }
 
 type SortField = 'fullName' | 'department' | 'baseSalary' | 'joiningDate';
@@ -26,13 +30,15 @@ type SortDirection = 'asc' | 'desc';
 
 export const EmployeeTable: React.FC<EmployeeTableProps> = ({
   employees,
+  allEmployees = [],
   settings,
   onEdit,
   onArchive,
+  onRestore,
 }) => {
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('active');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'archived'>('active');
   const [sortField, setSortField] = useState<SortField>('fullName');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
 
@@ -67,15 +73,31 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
 
   const departments = useMemo(() => {
     const set = new Set<string>();
-    employees.forEach((e) => {
+    const sourceList = statusFilter === 'archived' ? allEmployees : employees;
+    sourceList.forEach((e) => {
       if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
-  }, [employees]);
+  }, [employees, allEmployees, statusFilter]);
+
+  const archivedCount = useMemo(() => {
+    return allEmployees.filter((e) => Boolean(e.archivedAt)).length;
+  }, [allEmployees]);
 
   const filteredAndSorted = useMemo(() => {
-    let result = employees.filter((e) => {
-      if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    // Source from allEmployees when viewing archived, otherwise from employees
+    const sourceList = statusFilter === 'archived' ? allEmployees : employees;
+
+    let result = sourceList.filter((e) => {
+      // Filter by archived status
+      if (statusFilter === 'archived') {
+        if (!Boolean(e.archivedAt)) return false;
+      } else {
+        // 'active', 'inactive', 'all' - exclude archived
+        if (Boolean(e.archivedAt)) return false;
+      }
+
+      if (statusFilter !== 'all' && statusFilter !== 'archived' && e.status !== statusFilter) return false;
       if (departmentFilter !== 'all' && e.department !== departmentFilter) return false;
       if (search.trim()) {
         const query = search.toLowerCase();
@@ -103,7 +125,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
     });
 
     return result;
-  }, [employees, search, departmentFilter, statusFilter, sortField, sortDir]);
+  }, [employees, allEmployees, search, departmentFilter, statusFilter, sortField, sortDir]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -147,12 +169,13 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
           {/* Status filter */}
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive' | 'archived')}
             className="text-xs px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-accent-600"
           >
             <option value="active">Active Only</option>
             <option value="inactive">Inactive Only</option>
             <option value="all">All Staff</option>
+            <option value="archived">Archived ({archivedCount})</option>
           </select>
         </div>
       </div>
@@ -250,7 +273,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                         {employeeStatusBadge(emp.status)}
                       </td>
                       <td
-                        className="px-4 py-3 text-right sticky right-0 z-10 bg-white dark:bg-zinc-900 group-hover:bg-zinc-50/80 dark:group-hover:bg-zinc-800/40 border-l border-zinc-200 dark:border-zinc-800"
+                        className="px-4 py-3 text-right sticky right-0 z-10 bg-white dark:bg-zinc-900 cursor-default border-l border-zinc-200 dark:border-zinc-800"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="relative inline-block text-left">
@@ -280,7 +303,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                             <MoreVertical className="w-4 h-4" />
                           </button>
 
-                          {openActionId === emp.id && menuPos && (
+                          {openActionId === emp.id && menuPos && createPortal(
                             <div
                               ref={menuRef}
                               onClick={(e) => e.stopPropagation()}
@@ -289,44 +312,66 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                 ...(menuPos.top !== undefined ? { top: `${menuPos.top}px` } : {}),
                                 ...(menuPos.bottom !== undefined ? { bottom: `${menuPos.bottom}px` } : {}),
                                 right: `${menuPos.right}px`,
+                                zIndex: 50,
                               }}
-                              className="w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop py-1 z-50 text-xs text-left"
+                              className="w-36 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-lg py-1 text-xs text-left overflow-hidden"
                             >
-                                <button
-                                  onClick={() => {
-                                    setOpenActionId(null);
-                                    setMenuPos(null);
-                                    navigate(`/employees/${emp.id}`);
-                                  }}
-                                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>View Profile</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setOpenActionId(null);
-                                    setMenuPos(null);
-                                    onEdit(emp);
-                                  }}
-                                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                  <span>Edit Staff</span>
-                                </button>
-                                <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
-                                <button
-                                  onClick={() => {
-                                    setOpenActionId(null);
-                                    setMenuPos(null);
-                                    onArchive(emp);
-                                  }}
-                                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
-                                >
-                                  <Archive className="w-3.5 h-3.5" />
-                                  <span>Archive</span>
-                                </button>
-                              </div>
+                              <button
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setMenuPos(null);
+                                  navigate(`/employees/${emp.id}`);
+                                }}
+                                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View Profile</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setMenuPos(null);
+                                  onEdit(emp);
+                                }}
+                                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit Staff</span>
+                              </button>
+                              {emp.archivedAt ? (
+                                <>
+                                  <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+                                  <button
+                                    onClick={() => {
+                                      setOpenActionId(null);
+                                      setMenuPos(null);
+                                      onRestore?.(emp);
+                                    }}
+                                    disabled={!onRestore}
+                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-green-50 dark:hover:bg-green-950/40 text-green-600 dark:text-green-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>Restore</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+                                  <button
+                                    onClick={() => {
+                                      setOpenActionId(null);
+                                      setMenuPos(null);
+                                      onArchive(emp);
+                                    }}
+                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                    <span>Archive</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>,
+                            document.body
                           )}
                         </div>
                       </td>
@@ -336,7 +381,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
               </table>
             </div>
             <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-500 flex justify-between items-center">
-              <span>Showing {filteredAndSorted.length} of {employees.length} employees</span>
+              <span>Showing {filteredAndSorted.length} of {statusFilter === 'archived' ? allEmployees.filter(e => e.archivedAt).length : employees.length} employees</span>
               <span className="font-mono">Nepali rupee rates</span>
             </div>
           </div>

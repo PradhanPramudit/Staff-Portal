@@ -1,5 +1,6 @@
 // Type-safe API client for backend REST endpoints.
 // No `any` types. All requests and responses strongly typed.
+// Cache disabled for multi-tab/cross-origin sync.
 
 import type {
   Employee,
@@ -8,6 +9,7 @@ import type {
   PayrollAdjustment,
   PayrollMonth,
   Settings,
+  ActivityEntry,
 } from '../types';
 
 const BASE_URL = import.meta.env['VITE_API_URL'] ?? 'http://localhost:5000/api';
@@ -21,15 +23,18 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, timeoutMs: number = 3000): Promise<T> {
   const url = `${BASE_URL}${path}`;
   const headers = new Headers(options.headers);
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  // Disable browser cache for fresh DB reads
+  headers.set('Cache-Control', 'no-store');
+  headers.set('Pragma', 'no-cache');
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...options, headers, signal: controller.signal });
     if (!response.ok) {
@@ -55,8 +60,8 @@ function GET<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'GET' });
 }
 
-function POST<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+function POST<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs);
 }
 
 function PUT<T>(path: string, body: unknown): Promise<T> {
@@ -98,6 +103,13 @@ export function deleteEmployee(id: string): Promise<void> {
 export function listAttendance(month?: string): Promise<AttendanceRecord[]> {
   const query = month ? `?month=${month}` : '';
   return GET<AttendanceRecord[]>(`/attendance${query}`);
+}
+export function getAttendanceByDate(date: string): Promise<AttendanceRecord[]> {
+  return GET<AttendanceRecord[]>(`/attendance/date?date=${date}`);
+}
+export function getAttendanceByEmployee(employeeId: string, month?: string): Promise<AttendanceRecord[]> {
+  const query = month ? `?month=${month}` : '';
+  return GET<AttendanceRecord[]>(`/attendance/employee/${employeeId}${query}`);
 }
 export function upsertAttendance(data: Omit<AttendanceRecord, 'id' | 'updatedAt'>): Promise<AttendanceRecord> {
   return POST<AttendanceRecord>('/attendance', data);
@@ -154,15 +166,31 @@ export function updateSettingsOnAPI(data: Partial<Settings>): Promise<Settings> 
   return PUT<Settings>('/settings', data);
 }
 
-// Activities (API no have endpoint yet, keep localStorage only)
-export interface Activity {
-  id: string;
-  at: string;
-  type: string;
-  message: string;
+// Advances - single advance recovery update
+export function updateAdvanceRecovery(id: string, data: { recovered: number; status?: 'deducted' | 'approved' }): Promise<Advance> {
+  return PUT<Advance>(`/advances/${id}/recovery`, data);
 }
-export function listActivities(_limit?: number): Promise<Activity[]> {
-  return Promise.resolve([]);
+
+// Payroll - bulk advance recovery updates from payroll finalization
+export function updateAdvancesFromPayroll(data: { advances: Array<{ id: string; recovered: number; status?: 'deducted' | 'approved' }> }): Promise<Advance[]> {
+  return POST<Advance[]>('/payroll/advances/update', data);
+}
+
+// Activities - uses ActivityEntry from types/index.ts
+export function listActivities(limit = 10): Promise<ActivityEntry[]> {
+  return GET<ActivityEntry[]>(`/activities?limit=${limit}`);
+}
+export function createActivity(data: Omit<ActivityEntry, 'at'>): Promise<ActivityEntry> {
+  return POST<ActivityEntry>('/activities', data);
+}
+
+// Admin endpoints
+export function resetDatabase(): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>('/admin/reset', {}, 15000);
+}
+
+export function importBackup(data: unknown): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>('/admin/import', data, 15000);
 }
 
 export { ApiError };

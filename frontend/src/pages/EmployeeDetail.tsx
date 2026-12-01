@@ -28,7 +28,7 @@ import {
   getAttendanceForEmployee,
   listAdvances,
   getSettings,
-  exportAllData,
+  listPayrollMonths,
 } from '../lib/storage';
 import { formatPaisa } from '../lib/money';
 import {
@@ -67,12 +67,12 @@ export const EmployeeDetailPage: React.FC<{
 
   const loadData = useCallback(async () => {
     try {
-      const [emp, s, att, advs, allData] = await Promise.all([
+      const [emp, s, att, advs, payrollMonths] = await Promise.all([
         getEmployee(id),
         getSettings(),
         getAttendanceForEmployee(id, selectedMonth),
         listAdvances({ employeeId: id }),
-        exportAllData(),
+        listPayrollMonths(),
       ]);
 
       setEmployee(emp);
@@ -82,7 +82,7 @@ export const EmployeeDetailPage: React.FC<{
 
       // Extract past finalized payrolls for this employee
       const payslips: Array<{ month: MonthKey; netPay: number; finalizedAt?: string }> = [];
-      for (const pm of allData.payrollMonths) {
+      for (const pm of payrollMonths) {
         if (pm.finalized && pm.rows) {
           const row = pm.rows.find((r) => r.employeeId === id);
           if (row) {
@@ -434,7 +434,7 @@ export const EmployeeDetailPage: React.FC<{
                   </div>
                   {rec?.note && (
                     <span className="text-[9px] truncate text-zinc-500 dark:text-zinc-400" title={rec.note}>
-                      {rec.note}
+                      {rec.note.toLowerCase().startsWith('auto-marked') ? 'Auto-marked' : rec.note}
                     </span>
                   )}
                 </div>

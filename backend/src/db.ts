@@ -20,6 +20,7 @@ const REQUIRED_TABLES = [
   'advances',
   'payroll_adjustments',
   'payroll_months',
+  'activities',
   'settings',
 ];
 

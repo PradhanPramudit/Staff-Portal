@@ -7,7 +7,7 @@ import {
   nextMonthKey,
   todayISO,
 } from '../../lib/dates';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
 import type {
   Employee,
   AttendanceRecord,
@@ -23,6 +23,7 @@ export interface MonthlyGridProps {
   employees: Employee[];
   attendance: AttendanceRecord[];
   settings: Settings;
+  isLocked?: boolean;
 }
 
 export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
@@ -31,6 +32,7 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
   employees,
   attendance,
   settings,
+  isLocked = false,
 }) => {
   const { days } = useMemo(() => getMonthInterval(month), [month]);
   const weeklyOffDay = settings.weeklyOff ?? 6;
@@ -173,6 +175,16 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
         </div>
       </div>
 
+      {/* Locked payroll month banner */}
+      {isLocked && (
+        <div className="p-3.5 rounded bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-900 dark:text-red-200 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+          <span className="font-medium">
+            Payroll finalized — unlock month to edit attendance.
+          </span>
+        </div>
+      )}
+
       {/* Grid Container */}
       <div className="rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -237,6 +249,7 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                       const rec = attLookup.get(`${emp.id}::${dateStr}`);
                       const isOff = isWeeklyOffDay(dateStr, weeklyOffDay);
                       const isFuture = dateStr > today;
+                      const isLockedDay = isLocked || isFuture;
 
                       if (rec?.status === 'present') pCount++;
                       else if (rec?.status === 'absent') aCount++;
@@ -247,15 +260,21 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                         <td
                           key={dateStr}
                           onClick={(e) => {
-                            if (isFuture) {
+                            if (isLockedDay) {
                               e.preventDefault();
                               e.stopPropagation();
                             }
                           }}
                           className={`p-1 text-center align-middle ${
                             isOff ? 'bg-zinc-100/40 dark:bg-zinc-900/40' : ''
-                          } ${isFuture ? 'cursor-not-allowed opacity-40' : ''}`}
-                          title={isFuture ? `Future date (${dateStr}) - attendance blocked` : dateStr}
+                          } ${isLockedDay ? 'cursor-not-allowed opacity-40' : ''}`}
+                          title={
+                            isLocked
+                              ? 'Payroll finalized — unlock month to edit attendance.'
+                              : isFuture
+                              ? `Future date (${dateStr}) - attendance blocked`
+                              : dateStr
+                          }
                         >
                           {renderStatusCell(rec?.status, isOff)}
                         </td>

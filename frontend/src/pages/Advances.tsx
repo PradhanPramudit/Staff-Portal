@@ -26,6 +26,7 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
 }) => {
   const [advances, setAdvances] = useState<Advance[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [allEmployees, setAllEmployees] = useState<Employee[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -44,11 +45,12 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     try {
       const [advs, emps, s] = await Promise.all([
         listAdvances(),
-        listEmployees(),
+        listEmployees({ includeArchived: true }),
         getSettings(),
       ]);
       setAdvances(advs);
-      setEmployees(emps);
+      setEmployees(emps.filter((e) => e.status === 'active'));
+      setAllEmployees(emps);
       setSettings(s);
     } catch (err) {
       console.error(err);
@@ -237,6 +239,7 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
           <AdvanceTable
             advances={advances}
             employees={employees}
+            allEmployees={allEmployees}
             settings={settings}
             onEdit={handleOpenEdit}
             onDelete={(adv) => setDeleteTarget(adv)}

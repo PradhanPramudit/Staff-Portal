@@ -467,4 +467,48 @@ describe('Phase A - Additive Proration & getUnmarkedPastDays', () => {
       { employeeId: 'emp-active', employeeName: 'Active Emp', date: '2026-11-20' },
     ]);
   });
+
+  it('getUnmarkedPastDays with referenceDate = yesterday ignores today and respects joiningDate', () => {
+    // Current date: 2026-11-30, so yesterday = 2026-11-29
+    // Test that:
+    // 1. Today (Nov 30) is NOT included in unmarked days
+    // 2. Days before joiningDate are NOT included
+    // 3. Weekly off days (Saturdays) are NOT included
+
+    const emp = makeEmployee({ id: 'emp-test', fullName: 'Test Emp', joiningDate: '2026-11-15' });
+
+    // Mark only Nov 15 and Nov 16 as present
+    const attendance: AttendanceRecord[] = [
+      { employeeId: emp.id, date: '2026-11-15', status: 'present', updatedAt: '2026-11-15' },
+      { employeeId: emp.id, date: '2026-11-16', status: 'present', updatedAt: '2026-11-16' },
+    ];
+
+    const referenceDate = '2026-11-29'; // yesterday
+    const unmarked = getUnmarkedPastDays({
+      employees: [emp],
+      month: '2026-11',
+      attendance,
+      settings: defaultSettings,
+      referenceDate,
+    });
+
+    // In Nov 2026:
+    // - Nov 15 (joined) -> marked present
+    // - Nov 16 -> marked present
+    // - Nov 17-19 -> unmarked working days
+    // - Nov 21 (Sat) -> weekly off (excluded)
+    // - Nov 22-24 -> unmarked working days
+    // - Nov 26 (Sat) -> weekly off (excluded)
+    // - Nov 27-29 -> unmarked working days (up to reference date)
+    // - Nov 30 -> today, NOT included (reference is yesterday)
+    // Verify exact dates (Saturdays in Nov 2026: 7, 14, 21, 28)
+    // Reference date is 2026-11-29 (yesterday)
+    const expectedDates = ['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-27', '2026-11-28', '2026-11-29'];
+    expect(unmarked.length).toBe(expectedDates.length);
+    expectedDates.forEach((date) => {
+      expect(unmarked.find((r) => r.date === date)).toBeDefined();
+    });
+    expect(unmarked.every((r) => r.date !== '2026-11-30')).toBe(true); // No today
+    expect(unmarked.every((r) => r.date >= '2026-11-15')).toBe(true); // No days before joining
+  });
 });

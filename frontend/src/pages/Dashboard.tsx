@@ -18,20 +18,25 @@ import { EmptyState } from '../components/ui/EmptyState';
 import {
   listEmployees,
   getAttendanceForDate,
+  getAttendanceForMonth,
   listAdvances,
   listActivities,
   getSettings,
   setAttendance,
+  setAttendanceBatch,
   subscribeToStorage,
   listAdjustments,
+  listPayrollMonths,
 } from '../lib/storage';
 import { computePayrollMonth } from '../lib/payroll';
 import { formatPaisa } from '../lib/money';
 import {
   todayISO,
   currentMonthKey,
+  prevMonthKey,
   formatDisplayDate,
   isWeeklyOffDay,
+  subDaysISO,
 } from '../lib/dates';
 import { navigate } from '../lib/router';
 import { useToast } from '../hooks/useToast';
@@ -41,47 +46,63 @@ import type {
   Advance,
   ActivityEntry,
   Settings,
+  ISODate,
+  PayrollMonth,
 } from '../types';
+import { UnmarkedAttendanceBanner } from '../components/attendance/UnmarkedAttendanceBanner';
+import { UnfinalizedPayrollBanner } from '../components/payroll/UnfinalizedPayrollBanner';
+import { getUnmarkedPastDays } from '../lib/payroll';
 
 export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   onOpenMobileNav,
 }) => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([]);
+  const [monthlyAttendance, setMonthlyAttendance] = useState<AttendanceRecord[]>([]);
   const [advances, setAdvances] = useState<Advance[]>([]);
   const [adjustments, setAdjustments] = useState<import('../types').PayrollAdjustment[]>([]);
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [payrollMonths, setPayrollMonths] = useState<PayrollMonth[]>([]);
   const [loading, setLoading] = useState(true);
+  const [catchUpLoading, setCatchUpLoading] = useState(false);
+  const [dismissedCatchUpBanner, setDismissedCatchUpBanner] = useState(false);
 
   const today = todayISO();
   const curMonth = currentMonthKey();
+  const prevMonth = prevMonthKey(curMonth);
+  const yesterdayISO = subDaysISO(today, 1);
   const { success, error } = useToast();
 
   const loadData = useCallback(async () => {
     try {
-      const [emps, dayAtt, advs, acts, s, adjs] = await Promise.all([
+      const yesterdayMonth = yesterdayISO.slice(0, 7);
+      const [emps, dayAtt, monthAtt, advs, acts, s, adjs, pms] = await Promise.all([
         listEmployees(),
         getAttendanceForDate(today),
+        getAttendanceForMonth(yesterdayMonth),
         listAdvances(),
         listActivities(10),
         getSettings(),
         listAdjustments(curMonth),
+        listPayrollMonths(),
       ]);
 
       setEmployees(emps);
       setTodayAttendance(dayAtt);
+      setMonthlyAttendance(monthAtt);
       setAdvances(advs);
       setAdjustments(adjs);
       setActivities(acts);
       setSettings(s);
+      setPayrollMonths(pms);
     } catch (err) {
       console.error(err);
       error('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
-  }, [today, curMonth, error]);
+  }, [today, curMonth, yesterdayISO, error]);
 
   useEffect(() => {
     loadData();
@@ -117,6 +138,53 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const unmarkedStaff = useMemo(() => {
     return activeEmployees.filter((e) => !attMap.has(e.id));
   }, [activeEmployees, attMap]);
+
+  // Catch-up banner data: unmarked past days from previous month or up to yesterday
+  const catchUpUnmarkedRecords = useMemo(() => {
+    if (!settings || dismissedCatchUpBanner) {
+      return [];
+    }
+    // Get yesterday's month for the reference
+    const yesterdayMonth = yesterdayISO.slice(0, 7);
+
+    return getUnmarkedPastDays({
+      employees: activeEmployees,
+      month: yesterdayMonth,
+      attendance: monthlyAttendance,
+      settings,
+      referenceDate: yesterdayISO,
+    });
+  }, [activeEmployees, settings, yesterdayISO, dismissedCatchUpBanner, monthlyAttendance]);
+
+  // Handle Mark All Absent for catch-up banner
+  const handleCatchUpMarkAllAbsent = async () => {
+    if (catchUpUnmarkedRecords.length === 0 || !settings) {
+      return;
+    }
+    setCatchUpLoading(true);
+    const records = catchUpUnmarkedRecords.map((r) => ({
+      employeeId: r.employeeId,
+      date: r.date,
+      status: 'absent' as const,
+      note: 'Auto-marked absent from catch-up prompt',
+    }));
+    try {
+      await setAttendanceBatch(records);
+      success(`Marked ${records.length} unmarked record(s) as absent`);
+      await loadData();
+      // Banner hides naturally when loadData refreshes monthlyAttendance and catchUpUnmarkedRecords becomes []
+    } catch (err) {
+      console.error(err);
+      error('Failed to mark unmarked records as absent');
+    } finally {
+      setCatchUpLoading(false);
+    }
+  };
+
+  // Handle Review Date for catch-up banner
+  const handleCatchUpReviewDate = (date: ISODate) => {
+    navigate(`/attendance?date=${date}`);
+  };
 
   // KPI 1: Active Staff count
   const activeStaffCount = activeEmployees.length;
@@ -234,6 +302,27 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
               Open Sheet
             </Button>
           </div>
+        )}
+
+        {/* Catch-up banner for unmarked past attendance */}
+        {!dismissedCatchUpBanner && catchUpUnmarkedRecords.length > 0 && (
+          <UnmarkedAttendanceBanner
+            unmarkedRecords={catchUpUnmarkedRecords}
+            onMarkAllAbsent={handleCatchUpMarkAllAbsent}
+            onReviewDate={handleCatchUpReviewDate}
+            onDismiss={() => setDismissedCatchUpBanner(true)}
+            loading={catchUpLoading}
+          />
+        )}
+
+        {/* Unfinalized payroll banner for previous month */}
+        {settings && activeEmployees.length > 0 && (
+          <UnfinalizedPayrollBanner
+            payrollMonths={payrollMonths}
+            settings={settings}
+            prevMonthKey={prevMonth}
+            activeEmployees={activeEmployees}
+          />
         )}
 
         {/* 4 Stat Cards */}

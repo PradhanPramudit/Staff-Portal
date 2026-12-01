@@ -13,6 +13,7 @@ import {
   isSameDay,
   addMonths,
   subMonths,
+  subDays,
 } from 'date-fns';
 import type { ISODate, MonthKey } from '../types';
 
@@ -94,4 +95,8 @@ export function isDateAfter(a: ISODate, b: ISODate): boolean {
 
 export function isDateSame(a: ISODate, b: ISODate): boolean {
   return isSameDay(parseISO(a), parseISO(b));
+}
+
+export function subDaysISO(iso: ISODate, days: number): ISODate {
+  return format(subDays(parseISO(iso), days), 'yyyy-MM-dd');
 }

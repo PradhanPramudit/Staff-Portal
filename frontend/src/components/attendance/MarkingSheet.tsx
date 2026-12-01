@@ -4,11 +4,15 @@ import { Button } from '../ui/Button';
 import { todayISO, formatDisplayDate } from '../../lib/dates';
 import type { Employee, AttendanceRecord, AttendanceStatus, ISODate } from '../../types';
 
+// Check if note is auto-marked from catch-up banner (case-insensitive)
+const isAutoMarkedNote = (note?: string): boolean => Boolean(note && note.trim().toLowerCase().startsWith('auto-marked'));
+
 export interface MarkingSheetProps {
   date: ISODate;
   employees: Employee[];
   attendance: AttendanceRecord[];
   isWeeklyOff: boolean;
+  isLocked?: boolean;
   onSaveBatch: (records: Array<Omit<AttendanceRecord, 'updatedAt'>>) => Promise<void>;
 }
 
@@ -53,6 +57,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   employees,
   attendance,
   isWeeklyOff,
+  isLocked = false,
   onSaveBatch,
 }) => {
   // Local state map: employeeId -> { status, note }
@@ -67,6 +72,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
 
   const isFuture = date > todayISO();
+  const isDisabled = isFuture || isLocked;
   const formattedDate = formatDisplayDate(date);
 
   // Initialize or re-sync local state when attendance / employees / date change
@@ -85,21 +91,23 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   // Set status for an employee
   const handleSetStatus = useCallback(
     (employeeId: string, status: AttendanceStatus) => {
-      if (isFuture) return;
+      if (isDisabled) return;
       setLocalMap((prev) => {
         const next = new Map(prev);
         const existing = next.get(employeeId) || {};
-        next.set(employeeId, { ...existing, status });
+        // Clear auto-marked note on ANY manual status click (even re-confirming same status)
+        const shouldClearNote = isAutoMarkedNote(existing.note);
+        next.set(employeeId, { ...existing, status, note: shouldClearNote ? undefined : existing.note });
         return next;
       });
       setHasChanges(true);
     },
-    [isFuture]
+    [isDisabled]
   );
 
   // Set note
   const handleSetNote = (employeeId: string, note: string) => {
-    if (isFuture) return;
+    if (isDisabled) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       const existing = next.get(employeeId) || {};
@@ -111,13 +119,14 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   // "Mark all present" button
   const handleMarkAllPresent = () => {
-    if (isFuture) return;
+    if (isDisabled) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       for (const emp of employees) {
         const existing = next.get(emp.id) || {};
-        // If not already set, or override
-        next.set(emp.id, { ...existing, status: 'present' });
+        // Clear auto-marked note on any manual edit (even re-confirming)
+        const shouldClearNote = isAutoMarkedNote(existing.note);
+        next.set(emp.id, { ...existing, status: 'present', note: shouldClearNote ? undefined : existing.note });
       }
       return next;
     });
@@ -127,7 +136,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   // Keyboard navigation listener (P, A, H, L, ArrowUp, ArrowDown)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isFuture) return;
+      if (isDisabled) return;
       // Don't intercept if user is typing in an input field
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
@@ -166,7 +175,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [employees, focusedRowIndex, handleSetStatus, isFuture]);
+  }, [employees, focusedRowIndex, handleSetStatus, isDisabled]);
 
   // Scroll focused row into view
   useEffect(() => {
@@ -178,18 +187,19 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
   // Save changes
   const handleSave = async () => {
-    if (isFuture) return;
+    if (isDisabled) return;
     setSaving(true);
     try {
       const recordsToSave: Array<Omit<AttendanceRecord, 'updatedAt'>> = [];
       for (const emp of employees) {
         const item = localMap.get(emp.id);
         if (item?.status) {
+          // Pass trimmed note if present, explicit undefined otherwise (allows clearing notes in PostgreSQL via ON CONFLICT DO UPDATE)
           recordsToSave.push({
             employeeId: emp.id,
             date,
             status: item.status,
-            note: item.note,
+            note: item.note?.trim() ? item.note.trim() : undefined,
           });
         }
       }
@@ -219,13 +229,23 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
         </div>
       )}
 
+      {/* Locked payroll month banner */}
+      {isLocked && !isFuture && (
+        <div className="p-3.5 rounded bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-900 dark:text-red-200 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+          <span className="font-medium">
+            Payroll finalized — unlock month to edit attendance.
+          </span>
+        </div>
+      )}
+
       {/* Top action & shortcut hints bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Button
             variant="secondary"
             size="sm"
-            disabled={isFuture}
+            disabled={isDisabled}
             icon={<CheckCheck className="w-3.5 h-3.5 text-accent-600" />}
             onClick={handleMarkAllPresent}
           >
@@ -254,7 +274,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
             size="sm"
             icon={<Check className="w-3.5 h-3.5" />}
             loading={saving}
-            disabled={isFuture || (!hasChanges && markedCount === 0)}
+            disabled={isDisabled || (!hasChanges && markedCount === 0)}
             onClick={handleSave}
           >
             {hasChanges ? 'Save Attendance' : 'Saved'}
@@ -351,22 +371,24 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                             <button
                               key={st}
                               type="button"
-                              disabled={isFuture}
+                              disabled={isDisabled}
                               onClick={() => {
-                                if (isFuture) return;
+                                if (isDisabled) return;
                                 setFocusedRowIndex(index);
                                 handleSetStatus(emp.id, st);
                               }}
                               className={`px-2.5 py-1 rounded text-xs font-semibold border transition-all select-none ${
-                                isFuture
+                                isDisabled
                                   ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60 text-zinc-400 dark:text-zinc-500 border-zinc-200 dark:border-zinc-700'
                                   : active
                                   ? cfg.activeClass
                                   : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                               }`}
                               title={
-                                isFuture
-                                  ? `Cannot record attendance for future dates (${formattedDate})`
+                                isDisabled
+                                  ? isLocked
+                                    ? 'Payroll finalized — unlock month to edit attendance.'
+                                    : `Cannot record attendance for future dates (${formattedDate})`
                                   : `${cfg.label} (Press ${cfg.key})`
                               }
                             >
@@ -382,26 +404,26 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                       {editingNoteFor === emp.id || item?.note ? (
                         <input
                           type="text"
-                          disabled={isFuture}
+                          disabled={isDisabled}
                           value={item?.note || ''}
-                          placeholder={isFuture ? 'Disabled for future dates' : 'Add note (e.g. sick leave, late)'}
+                          placeholder={isDisabled ? (isLocked ? 'Locked' : 'Disabled for future dates') : 'Add note (e.g. sick leave, late)'}
                           onChange={(e) => handleSetNote(emp.id, e.target.value)}
                           onBlur={() => {
                             if (!item?.note?.trim()) setEditingNoteFor(null);
                           }}
                           className={`w-full text-xs px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-accent-600 ${
-                            isFuture ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60' : ''
+                            isDisabled ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60' : ''
                           }`}
                         />
                       ) : (
                         <button
                           type="button"
-                          disabled={isFuture}
+                          disabled={isDisabled}
                           onClick={() => {
-                            if (!isFuture) setEditingNoteFor(emp.id);
+                            if (!isDisabled) setEditingNoteFor(emp.id);
                           }}
                           className={`text-xs italic ${
-                            isFuture
+                            isDisabled
                               ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
                               : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
                           }`}

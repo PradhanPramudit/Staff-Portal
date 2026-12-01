@@ -22,6 +22,7 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   onOpenMobileNav,
 }) => {
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [allEmployees, setAllEmployees] = useState<Employee[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,14 +50,25 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     }
   }, [error]);
 
+  const loadAllEmployees = useCallback(async () => {
+    try {
+      const list = await listEmployees({ includeArchived: true });
+      setAllEmployees(list);
+    } catch (err) {
+      console.error('Failed to load all employees:', err);
+    }
+  }, []);
+
   useEffect(() => {
     loadData();
+    loadAllEmployees();
     return subscribeToStorage((key) => {
       if (key.includes('employees') || key.includes('settings')) {
         loadData();
+        loadAllEmployees();
       }
     });
-  }, [loadData]);
+  }, [loadData, loadAllEmployees]);
 
   const handleOpenAdd = () => {
     setEditingEmployee(null);
@@ -98,7 +110,7 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     try {
       await archiveEmployee(target.id);
       setArchiveTarget(null);
-      await loadData();
+      await Promise.all([loadData(), loadAllEmployees()]);
 
       // Show toast with UNDO action
       success(`Archived ${target.fullName}`, {
@@ -106,7 +118,7 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         onClick: async () => {
           try {
             await restoreEmployee(target.id);
-            await loadData();
+            await Promise.all([loadData(), loadAllEmployees()]);
             success(`Restored ${target.fullName}`);
           } catch (err) {
             console.error('Failed to restore:', err);
@@ -119,6 +131,17 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       error('Failed to archive employee.');
     } finally {
       setArchiveSubmitting(false);
+    }
+  };
+
+  const handleRestoreEmployee = async (emp: Employee) => {
+    try {
+      await restoreEmployee(emp.id);
+      await Promise.all([loadData(), loadAllEmployees()]);
+      success(`Restored ${emp.fullName}`);
+    } catch (err) {
+      console.error('Failed to restore:', err);
+      error('Failed to restore employee.');
     }
   };
 
@@ -146,9 +169,11 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         ) : (
           <EmployeeTable
             employees={employees}
+            allEmployees={allEmployees}
             settings={settings}
             onEdit={handleOpenEdit}
             onArchive={(emp) => setArchiveTarget(emp)}
+            onRestore={handleRestoreEmployee}
           />
         )}
       </div>

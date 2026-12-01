@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { pool, withTransaction } from '../db.js';
 import { requireRecord, readString, readInt, readNullableString, readBool, requireRow, parseMonth, queryString } from '../validate.js';
-import type { PayrollAdjustment, PayrollMonth } from '../types.js';
+import type { PayrollAdjustment, PayrollMonth, Advance } from '../types.js';
 
 export async function listAdjustments(req: Request, res: Response): Promise<void> {
   const month = queryString(req.query['month'], 'month');
@@ -87,7 +87,7 @@ export async function finalizePayrollMonth(req: Request, res: Response): Promise
         `INSERT INTO payroll_months (month, finalized, finalized_at, finalized_by, rows)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING month, finalized, finalized_at AS "finalizedAt", finalized_by AS "finalizedBy", rows`,
-        [month, finalized, finalized ? new Date().toISOString() : null, finalized ? 'API' : null, rows ?? null],
+        [month, finalized, finalized ? new Date().toISOString() : null, finalized ? 'API' : null, rows ? JSON.stringify(rows) : null],
       );
       return requireRow(inserted, 'Payroll month');
     } else {
@@ -96,10 +96,27 @@ export async function finalizePayrollMonth(req: Request, res: Response): Promise
             SET finalized = $2, finalized_at = $3, finalized_by = $4, rows = $5
           WHERE month = $1
           RETURNING month, finalized, finalized_at AS "finalizedAt", finalized_by AS "finalizedBy", rows`,
-        [month, finalized, finalized ? new Date().toISOString() : null, finalized ? 'API' : null, rows ?? null],
+        [month, finalized, finalized ? new Date().toISOString() : null, finalized ? 'API' : null, rows ? JSON.stringify(rows) : null],
       );
       return requireRow(updated, 'Payroll month');
     }
   });
   res.json(result);
+}
+
+export async function updateAdvancesFromPayroll(req: Request, res: Response): Promise<void> {
+  const body = requireRecord(req.body);
+  const advances = body['advances'] as Array<{ id: string; recovered: number; status?: string }>;
+
+  await withTransaction(async (client) => {
+    for (const adv of advances) {
+      await client.query<Advance>(
+        `UPDATE advances
+            SET recovered = $2, status = COALESCE($3, status), updated_at = now()
+          WHERE id = $1`,
+        [adv.id, adv.recovered, adv.status === 'deducted' ? 'deducted' : adv.status === 'approved' ? 'approved' : null],
+      );
+    }
+  });
+  res.status(200).json({ success: true });
 }

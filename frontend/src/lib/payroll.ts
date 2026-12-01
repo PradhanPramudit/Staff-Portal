@@ -167,7 +167,6 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
     presentDays +
     paidLeaveDays +
     holidayDays +
-    weeklyOffDays +
     halfDays * 0.5;
 
   const bonus: Paisa = adjustment?.bonus ? Math.max(0, adjustment.bonus) : 0;
@@ -185,15 +184,32 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
 
   // Calculate advance recovery: total requested across approved advances
   let totalRequestedAdvance = 0;
+  const advanceAllocations: Array<{ advanceId: string; amount: Paisa }> = [];
   for (const adv of advances) {
     if (adv.employeeId === employee.id && adv.status === 'approved') {
-      totalRequestedAdvance += calculateAdvanceScheduledRecovery(adv, month);
+      const scheduled = calculateAdvanceScheduledRecovery(adv, month);
+      if (scheduled > 0) {
+        totalRequestedAdvance += scheduled;
+        advanceAllocations.push({ advanceId: adv.id, amount: scheduled });
+      }
     }
   }
 
   // Advance recovery cannot exceed netBeforeAdvance (net pay must never be negative)
   const actualAdvanceRecovery = Math.min(totalRequestedAdvance, netBeforeAdvance);
   const advanceCarryForward = totalRequestedAdvance - actualAdvanceRecovery;
+
+  // Scale allocations proportionally if we need to reduce recovery
+  let remainingRecovery = actualAdvanceRecovery;
+  const finalAllocations: Array<{ advanceId: string; amount: Paisa }> = [];
+  for (const alloc of advanceAllocations) {
+    const proportion = alloc.amount / totalRequestedAdvance;
+    const recoveredFromThis = Math.round(remainingRecovery * proportion);
+    remainingRecovery -= recoveredFromThis;
+    if (recoveredFromThis > 0) {
+      finalAllocations.push({ advanceId: alloc.advanceId, amount: recoveredFromThis });
+    }
+  }
 
   const totalDeductions: Paisa = deductionsBeforeAdvance + actualAdvanceRecovery;
   const netPay: Paisa = Math.max(0, grossEarnings - totalDeductions);
@@ -223,6 +239,7 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
     midMonthDeduction,
     advanceRecovery: actualAdvanceRecovery,
     advanceCarryForward,
+    advanceAllocations: finalAllocations.length > 0 ? finalAllocations : undefined,
     bonus,
     otherDeductions,
     grossEarnings,

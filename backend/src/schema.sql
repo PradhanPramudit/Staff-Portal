@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS payroll_months (
   rows          JSONB
 );
 
+CREATE TABLE IF NOT EXISTS activities (
+  id        TEXT PRIMARY KEY,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  type      TEXT NOT NULL,
+  message   TEXT NOT NULL,
+  meta      JSONB
+);
+CREATE INDEX IF NOT EXISTS activities_at_idx ON activities (at DESC);
+
 CREATE TABLE IF NOT EXISTS settings (
   id               INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   business_name    TEXT NOT NULL DEFAULT 'Himalayan Enterprises',
