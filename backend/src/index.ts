@@ -13,7 +13,8 @@ import { resetDatabase, importBackup } from './routes/admin.js';
 import { HttpError } from './validate.js';
 
 const app = express();
-app.use(cors());
+const corsOrigins = process.env.CORS_ORIGIN?.split(',').map((o) => o.trim()).filter(Boolean);
+app.use(cors(corsOrigins?.length ? { origin: corsOrigins } : undefined));
 app.use(express.json({ limit: '5mb' }));
 
 // Disable browser caching for all API responses to ensure multi-tab/cross-origin sync
@@ -83,11 +84,15 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 await initSchema();
-app.listen(config.port, '0.0.0.0', () => {
+const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`Server listening on http://0.0.0.0:${config.port}`);
 });
 
-process.on('SIGTERM', async () => {
-  await pool.end();
-  process.exit(0);
-});
+function shutdown(): void {
+  setTimeout(() => process.exit(1), 10_000).unref();
+  server.close(() => {
+    void pool.end().finally(() => process.exit(0));
+  });
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
