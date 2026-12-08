@@ -1,320 +1,124 @@
-# Staff Attendance & Payroll Web App (Nepal)
+# Staff Portal — Production Cloud & DevOps Architecture Journey
 
-A production-grade, fast, and polished SaaS application designed for small to medium businesses in Nepal to manage daily employee attendance, salary advances, monthly payroll calculations, and printable A4 payslips.
+A containerized 3-tier full-stack web application (**React + Vite**, **Node.js + Express**, **PostgreSQL**) built as a real-world platform for practicing **production-grade Cloud & DevOps Engineering** on **AWS**.
 
-Built with **React 18 + TypeScript + Vite + Tailwind CSS**.
-
----
-
-## Key Features
-
-1. **Dashboard**
-   - 4 summary KPI cards: Active Staff, Today's Attendance Rate, Advances Issued This Month, Estimated Payroll Payout.
-   - Today's marked attendance list + real-time **Not marked yet** panel with quick-action marking.
-   - Live activity feed showing the last 10 organizational events.
-   - Saturday weekly-off awareness banner.
-
-2. **Employees Management**
-   - Fast searchable table with department filters, active/inactive toggles, and column sorting.
-   - Side drawer form for adding and editing staff members (full name, phone, department, designation, base salary in Rs., joining date, status).
-   - Employee detail page: profile overview, monthly attendance calendar, advance history with remaining balances, and past finalized payslip archive.
-   - Soft archiving with an immediate "Undo" notification toast.
-
-3. **Attendance Tracking**
-   - **Daily Marking Sheet**: Date picker defaulting to today with fast single-key keyboard shortcuts:
-     - `P` : Present
-     - `A` : Absent
-     - `H` : Half-day (50% pay)
-     - `L` : Paid leave (no deduction)
-     - `↑` / `↓` : Move between employee rows
-   - "Mark all present" button with instant exception adjustments.
-   - Remarks/notes support per attendance record (e.g. "Doctor visit", "Late 30 mins").
-   - **Monthly Grid View**: Color-coded employees × days matrix with sticky name column, monthly counters (P/A/H/L), and legend.
-
-4. **Salary Advances**
-   - Record staff advances with date, amount, note, and optional installment plan over $N$ months.
-   - Status tracking: *Pending*, *Approved*, *Deducted*, *Rejected*.
-   - Outstanding balance tracked per employee.
-   - Scheduled monthly installment deductions capped automatically to protect employee net pay.
-
-5. **Payroll Engine & Payslips**
-   - Month-by-month calculation engine respecting Nepali business standards.
-   - Pure calculation functions implemented in `src/lib/payroll.ts` and tested with **Vitest**.
-   - Inline editable bonuses and other deductions with instantaneous net pay recomputation.
-   - **Finalize Month**: Takes an immutable snapshot of all rows and deducts approved advances.
-   - **Unlock Month**: Reverts advance deductions safely under confirmation.
-   - **Export to CSV**: RFC 4180 compliant CSV export with UTF-8 BOM for Microsoft Excel compatibility in South Asia.
-   - **Printable A4 Payslips**: Clean printable view with company header, earnings, deductions, net pay in numbers and words, and official signature blocks.
-
-6. **Business Settings & Backups**
-   - Business name, currency symbol (default `Rs.`), and number formatting (Nepali/Indian `1,00,000` vs international `100,000`).
-   - Customizable daily rate divisor: **30 days** (Nepali standard), **calendar days in month** (28–31), or **custom working days** (e.g. 26 days).
-   - Weekly off day selector (default Saturday = 6).
-   - JSON export and import for complete data backups.
-   - Danger zone: Wipe data (requires typing `RESET` to confirm).
-   - "Load sample data" button: Seeds 8 realistic Nepali staff members with 3 months of complete attendance, advance, and payroll history.
+> **Project Focus & Transparency:** The application code (frontend UI, Express REST API, and PostgreSQL schema) was accelerated with AI assistance so I could treat it as a realistic, frozen production workload and focus **100% hands-on** on containerization, reverse-proxy networking, Linux/container security, AWS 3-tier cloud architecture, Terraform IaC, CI/CD, and observability.
 
 ---
 
-## Exact Payroll Calculation Formulas
+## Architecture (Stage 1 — Local Production Parity)
 
-All monetary values are stored internally as integer **paisa** ($1\text{ Rupee} = 100\text{ Paisa}$) to eliminate floating-point precision issues. Rounding to whole paisa occurs deterministically at each deduction line.
-
-1. **Daily Rate**:
-   $$\text{daily\_rate} = \frac{\text{base\_salary}}{\text{divisor}}$$
-   - $\text{divisor} = 30$ (Default standard in Nepal)
-   - or $\text{divisor} = \text{days\_in\_month}$ (28, 29, 30, or 31)
-   - or $\text{divisor} = \text{custom\_number}$ (e.g. 26 working days)
-
-2. **Absence Deduction**:
-   $$\text{absence\_deduction} = \text{absent\_days} \times \text{daily\_rate}$$
-   *Unmarked working days in past dates are treated as absent to prevent unintentional payment of unrecorded days.*
-
-3. **Half-day Deduction**:
-   $$\text{half\_day\_deduction} = \text{half\_days} \times \text{daily\_rate} \times 0.5$$
-
-4. **Mid-Month Joiner Deduction**:
-   For an employee who joins on day $D > 1$, days in that month prior to joining date are unpaid:
-   $$\text{mid\_month\_deduction} = \text{days\_before\_joining} \times \text{daily\_rate}$$
-
-5. **Exempt Days (No Deduction)**:
-   - **Paid Leave** ($\text{status} = \text{paid\_leave}$)
-   - **Holidays** ($\text{status} = \text{holiday}$)
-   - **Weekly Off** (Saturdays)
-
-6. **Gross Earnings**:
-   $$\text{gross\_earnings} = \text{base\_salary} + \text{bonus}$$
-
-7. **Advance Recovery & Net Pay Floor**:
-   $$\text{net\_before\_advance} = \max\Big(0, \text{gross\_earnings} - (\text{absence\_deduction} + \text{half\_day\_deduction} + \text{mid\_month\_deduction} + \text{other\_deductions})\Big)$$
-   
-   $$\text{advance\_recovery} = \min\big(\text{scheduled\_monthly\_installment}, \text{net\_before\_advance}\big)$$
-
-   $$\text{advance\_carry\_forward} = \text{scheduled\_monthly\_installment} - \text{advance\_recovery}$$
-
-   $$\text{net\_pay} = \max(0, \text{net\_before\_advance} - \text{advance\_recovery})$$
-   *Net pay is strictly guaranteed never to become negative.*
+```text
+Browser / LAN Client
+        │  HTTP :8080
+        ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ Docker Private Bridge Network (app-net)                              │
+│                                                                      │
+│  ┌──────────────────────────────┐                                    │
+│  │ frontend                     │  Unprivileged Nginx (:8080)        │
+│  │ nginx-unprivileged:1.27      │  • Serves Vite SPA (try_files)     │
+│  │ (ONLY host-published port)   │  • Proxies /api/* ──► backend:5000 │
+│  └──────────────┬───────────────┘                                    │
+│                 │ internal HTTP :5000                                │
+│                 ▼                                                    │
+│  ┌──────────────────────────────┐                                    │
+│  │ backend                      │  Node 20 Alpine (USER node)        │
+│  │ Express 5 + TypeScript       │  • HEALTHCHECK: GET /api/health    │
+│  │ (not exposed to host)        │  • Graceful SIGTERM/SIGINT drain   │
+│  └──────────────┬───────────────┘                                    │
+│                 │ internal TCP :5432                                 │
+│                 ▼                                                    │
+│  ┌──────────────────────────────┐                                    │
+│  │ db                           │  PostgreSQL 16 Alpine              │
+│  │ postgres:16-alpine           │  • HEALTHCHECK: pg_isready         │
+│  │ (not exposed to host)        │  • Persistent named volume: pgdata │
+│  └──────────────────────────────┘                                    │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## Local Development & Setup
+## Production & DevOps Engineering Highlights (Implemented)
+
+- **Multi-stage, Non-Root Containers**
+  - `backend/Dockerfile`: 2-stage `node:20-alpine` build (`npm ci` → `npm ci --omit=dev`), copies compiled `dist/` and `src/schema.sql`, drops privileges to `USER node`.
+  - `frontend/Dockerfile`: 2-stage `node:20-alpine` → `nginxinc/nginx-unprivileged:1.27-alpine` listening on unprivileged port `8080`.
+- **Same-Origin Reverse Proxy (No Hardcoded `localhost`)**
+  - Vite builds with `ARG VITE_API_URL=/api`, and `frontend/nginx.conf` proxies `/api/*` → `http://backend:5000` over Docker's private network — eliminating hardcoded `localhost:5000` URLs and production CORS issues.
+- **Defense-in-Depth Networking**
+  - Only the Nginx entrypoint (`8080:8080`) is published to the host. Both `backend` (`:5000`) and `db` (`:5432`) communicate strictly over the private `app-net` bridge network.
+- **Real Health Checks & Ordered Startup**
+  - `GET /api/health` pings PostgreSQL (`SELECT 1`) and returns **HTTP `200`** when connected or **HTTP `503`** when disconnected (preventing load balancers from routing traffic to a broken backend).
+  - `docker-compose.yml` chains startup with `depends_on: condition: service_healthy` (`db` → `backend` → `frontend`).
+- **Graceful Shutdown & Secret Hygiene**
+  - Express handles `SIGTERM` and `SIGINT` by draining active HTTP connections (`server.close()`) before closing the PostgreSQL pool.
+  - Zero hardcoded credentials in Compose or Dockerfiles; configuration is injected via `.env` (gitignored) with `.env.example` committed.
+
+---
+
+## Cloud Engineering Roadmap (AWS)
+
+| Stage | Scope | Status |
+|---|---|---|
+| **Stage 1** | Local Production Parity — Multi-stage non-root Dockerfiles, Nginx reverse proxy, private-network `docker-compose.yml`, health checks & graceful shutdown | ✅ Completed |
+| **Stage 2** | Target AWS 3-Tier Architecture — VPC (public/private/DB subnets), ALB + ACM HTTPS, ECS Fargate, RDS PostgreSQL, Secrets Manager, least-privilege IAM | 🔜 Next |
+| **Stage 3** | Infrastructure as Code — Modular Terraform (`vpc`, `ecr`, `rds`, `alb`, `ecs`), S3 remote state + locking, clean `terraform destroy` hygiene | ⏳ Planned |
+| **Stage 4** | CI/CD & Security — GitHub Actions with AWS OIDC (zero static keys), Trivy container CVE scanning, automated ECR push & ECS rolling deploys | ⏳ Planned |
+| **Stage 5** | Observability & Cost Guardrails — CloudWatch log retention, `/api/health` & 5xx alarms, AWS Budgets alerts | ⏳ Planned |
+
+---
+
+## Quick Start (Docker Compose)
 
 ### Prerequisites
-- Node.js 18+ (tested on Node v20 / v24)
-- npm 9+
+- Docker & Docker Compose v2
 
-### Commands to Run Locally
-
+### Run Locally
 ```bash
-# 1. Install dependencies
-npm install
+# 1. Create local environment file from template
+cp .env.example .env
 
-# 2. Run unit tests (Vitest)
-npm test
+# 2. Build images and start the 3-tier stack
+docker compose up --build -d
 
-# 3. Start the local Vite development server
-npm run dev
+# 3. Verify all services report healthy
+docker compose ps
 ```
 
-Open your browser and navigate to the printed local URL:
-```
-http://localhost:5173/
-```
+- **Web App:** `http://localhost:8080`
+- **Health Endpoint (via Nginx proxy):** `http://localhost:8080/api/health`
 
-*Note: On your first visit, the portal automatically bootstraps with 8 realistic Nepali staff members across Administration, Accounts, Sales, Support, Operations, and Logistics with 3 months of historical data.*
-
----
-
-## Deploying Built `dist/` to Linux with Nginx
-
-### 1. Build the Production Bundle
-On your build machine or CI:
+### Stop & Clean Up
 ```bash
-npm run build
-```
-This produces an optimized production folder at `./dist`.
+# Stop containers (preserves PostgreSQL data volume)
+docker compose down
 
-### 2. Copy the Files to Your Linux Server
-```bash
-# Replace user@your-server-ip with your SSH details
-rsync -avz --delete ./dist/ user@your-server-ip:/var/www/staff-portal/
-```
-
-On the Linux server, ensure proper permissions:
-```bash
-sudo chown -R www-data:www-data /var/www/staff-portal
-sudo chmod -R 755 /var/www/staff-portal
-```
-
-### 3. Nginx Server Configuration
-Create a new Nginx server block:
-```bash
-sudo nano /etc/nginx/sites-available/staff-portal.conf
-```
-
-Paste the following production configuration:
-
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name staff.yourdomain.com; # Replace with your domain or IP
-
-    root /var/www/staff-portal;
-    index index.html;
-
-    # Gzip compression for static assets
-    gzip on;
-    gzip_vary on;
-    gzip_min_length 1024;
-    gzip_proxied any;
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
-
-    # Browser caching for immutable hashed assets
-    location /assets/ {
-        expires 1y;
-        add_header Cache-Control "public, no-transform, immutable";
-    }
-
-    # SPA routing fallback
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
-    # Disable access logs for favicon and robots
-    location = /favicon.svg {
-        log_not_found off;
-        access_log off;
-    }
-}
-```
-
-### 4. Enable the Site and Restart Nginx
-```bash
-# Enable site
-sudo ln -s /etc/nginx/sites-available/staff-portal.conf /etc/nginx/sites-enabled/
-
-# Test Nginx syntax
-sudo nginx -t
-
-# Reload Nginx
-sudo systemctl reload nginx
-```
-
-### 5. (Optional) Enable HTTPS via Let's Encrypt Certbot
-```bash
-sudo apt install certbot python3-certbot-nginx -y
-sudo certbot --nginx -d staff.yourdomain.com
+# Stop containers and wipe database volume
+docker compose down -v
 ```
 
 ---
 
-## Docker Deployment
+## Repository Structure
 
-### Build and Run with Docker
-
-```bash
-# Build the Docker image
-docker build -t staff-portal .
-
-# Run the container on port 8080
-docker run -d -p 8080:80 --name staff-portal staff-portal
-
-# Access the application
-# Open http://localhost:8080 in your browser
+```text
+.
+├── backend/
+│   ├── src/                 # Express 5 API, PostgreSQL schema & health/shutdown wiring
+│   ├── Dockerfile           # Multi-stage non-root Node 20 Alpine image + HEALTHCHECK
+│   └── .dockerignore
+├── frontend/
+│   ├── src/                 # React + Vite + TypeScript SPA
+│   ├── Dockerfile           # Multi-stage Vite build → unprivileged Nginx (:8080)
+│   ├── nginx.conf           # SPA routing + /api/* reverse proxy
+│   └── .dockerignore
+├── docker-compose.yml       # 3-tier orchestration (db, backend, frontend, app-net)
+└── .env.example             # Environment variable template (no secrets)
 ```
-
-### Docker Commands
-
-```bash
-# Stop the container
-docker stop staff-portal
-
-# Start the container
-docker start staff-portal
-
-# Remove the container
-docker rm staff-portal
-
-# View logs
-docker logs staff-portal
-
-# Remove the image
-docker rmi staff-portal
-```
-
-The Docker image uses a multi-stage build:
-1. **Build stage**: Uses Node.js to install dependencies and build the production bundle
-2. **Production stage**: Uses Nginx Alpine to serve the static files with optimized configuration
 
 ---
 
-## Architecture & Codebase Organization
+## About the Application Workload
 
-```
-staff-portal/
-├─ Dockerfile                     # Multi-stage Docker build: Node.js build + Nginx production
-├─ index.html                     # Entry HTML with early dark mode detection script
-├─ package.json                   # Dependencies (React 18, lucide-react, date-fns, Tailwind, Vitest)
-├─ tailwind.config.js             # Custom zinc palette, deep teal accent, tabular-nums
-├─ vite.config.ts                 # Vite + Vitest configuration
-├─ src/
-│  ├─ main.tsx                    # Entry point with sample data auto-bootstrap
-│  ├─ App.tsx                     # Route switch, theme and toast providers
-│  ├─ index.css                   # Tailwind styles, print media rules for A4 payslips
-│  ├─ types/
-│  │  └─ index.ts                 # Full domain TypeScript types (Paisa, Employee, Advance, PayrollRow)
-│  ├─ lib/
-│  │  ├─ storage.ts               # SINGLE storage module: the only file touching localStorage
-│  │  ├─ payroll.ts               # Pure functions for daily rate, deductions, and advance recoveries
-│  │  ├─ payroll.test.ts          # Vitest suite covering edge cases (zero attendance, joiners, caps)
-│  │  ├─ money.ts                 # Integer Paisa conversions, Indian grouping (1,00,000), rupees in words
-│  │  ├─ dates.ts                 # Date-fns month intervals, Saturday weekly-off helpers
-│  │  ├─ csv.ts                   # Payroll CSV export with BOM for Excel
-│  │  ├─ router.ts                # Lightweight hash router without external dependencies
-│  │  └─ sampleData.ts            # 8 realistic Nepali staff records with 3 months of history
-│  ├─ hooks/
-│  │  ├─ useToast.tsx             # Toast notification context with undo support
-│  │  └─ useTheme.ts              # Light / Dark mode manager (respects system preference)
-│  ├─ components/
-│  │  ├─ layout/
-│  │  │  ├─ Sidebar.tsx           # Fixed left sidebar with branding & mobile drawer
-│  │  │  ├─ Topbar.tsx            # Sticky header with page titles and primary actions
-│  │  │  └─ AppShell.tsx          # Main shell layout with mobile navigation context
-│  │  ├─ ui/                      # Self-built accessible UI components
-│  │  │  ├─ Button.tsx            # Primary, secondary, outline, destructive, ghost
-│  │  │  ├─ Input.tsx             # Inputs with prefixes, labels, validation errors
-│  │  │  ├─ Select.tsx            # Dropdown selects
-│  │  │  ├─ Badge.tsx             # Restrained status badges (Present, Absent, Approved, etc.)
-│  │  │  ├─ Drawer.tsx            # Slide-out side drawer with backdrop and Esc key support
-│  │  │  ├─ Dialog.tsx            # Confirmation dialog for destructive actions
-│  │  │  ├─ ToastContainer.tsx    # Toast rendering container
-│  │  │  ├─ EmptyState.tsx        # Minimalist empty states
-│  │  │  └─ Skeleton.tsx          # Pulse placeholder loaders
-│  │  ├─ employees/
-│  │  │  ├─ EmployeeForm.tsx      # Add/edit staff drawer form
-│  │  │  └─ EmployeeTable.tsx     # Filterable and sortable employee table with mobile cards
-│  │  ├─ attendance/
-│  │  │  ├─ MarkingSheet.tsx      # Keyboard-driven daily attendance table (P/A/H/L)
-│  │  │  └─ MonthlyGrid.tsx       # Employee × Day grid matrix with summary counters
-│  │  ├─ advances/
-│  │  │  ├─ AdvanceForm.tsx       # Advance issuance drawer with installment schedule
-│  │  │  └─ AdvanceTable.tsx      # Advances list with status change and outstanding balance
-│  │  └─ payroll/
-│  │     └─ PayrollTable.tsx      # Monthly payroll sheet with inline editable bonuses/deductions
-│  └─ pages/
-│     ├─ Dashboard.tsx            # 4 KPI cards, today's attendance, not marked yet, recent activity
-│     ├─ Employees.tsx            # Staff directory page
-│     ├─ EmployeeDetail.tsx       # Staff profile, monthly calendar, advances, payslip history
-│     ├─ Attendance.tsx           # Daily sheet vs monthly grid view
-│     ├─ Advances.tsx             # Advance management page
-│     ├─ Payroll.tsx              # Monthly payroll review, finalization, unlock, CSV export
-│     ├─ PayslipPage.tsx          # Printable A4 payslip with print stylesheet
-│     └─ Settings.tsx             # Business settings, divisor formula, weekly off, JSON backup/restore
-```
+Staff Portal is a Nepali SMB staff attendance, salary advance, and monthly payroll web app (integer paisa math, Saturday weekly-off handling, advance installment recovery, and printable A4 payslips). The app is feature-frozen to serve as a realistic stateful workload for the cloud infrastructure stages above.
