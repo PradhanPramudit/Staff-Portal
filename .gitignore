@@ -9,6 +9,8 @@ lerna-debug.log*
 .impeccable
 .agents
 .claude
+CLAUDE.md
+skills-lock.json
 node_modules
 dist
 dist-ssr
@@ -20,6 +22,7 @@ dist-ssr
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
@@ -30,3 +33,8 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Database backups
+backups/
+*.sql.gz
+
