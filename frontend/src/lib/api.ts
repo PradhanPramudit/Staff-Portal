@@ -3,6 +3,8 @@
 // Cache disabled for multi-tab/cross-origin sync.
 
 import type {
+  AuthUser,
+  AuthContextData,
   Employee,
   AttendanceRecord,
   Advance,
@@ -10,9 +12,37 @@ import type {
   PayrollMonth,
   Settings,
   ActivityEntry,
+  Organization,
+  OrganizationPlan,
+  SuperAdminOrganizationSummary,
 } from '../types';
 
 const BASE_URL = import.meta.env['VITE_API_URL'] ?? 'http://localhost:5000/api';
+
+// Auth paths that never trigger the onUnauthorized redirect (to avoid redirect loops).
+const AUTH_PATHS = new Set(['/auth/login', '/auth/signup', '/auth/me', '/auth/logout']);
+
+type UnauthorizedListener = () => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+/**
+ * Subscribe to 401/403 responses on non-auth endpoints. Callers (AuthProvider) use
+ * this to clear local auth state and redirect to /login when the session is gone.
+ */
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
+function notifyUnauthorized(): void {
+  for (const listener of unauthorizedListeners) {
+    try {
+      listener();
+    } catch {
+      // Swallow listener errors so one failing listener does not silence the rest.
+    }
+  }
+}
 
 class ApiError extends Error {
   readonly status: number;
@@ -23,7 +53,7 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, timeoutMs: number = 3000): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, timeoutMs: number = 10000): Promise<T> {
   const url = `${BASE_URL}${path}`;
   const headers = new Headers(options.headers);
   if (options.body && !headers.has('Content-Type')) {
@@ -36,7 +66,8 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs: nu
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, headers, signal: controller.signal });
+    const response = await fetch(url, { ...options, headers, credentials: 'include', signal: controller.signal });
+
     if (!response.ok) {
       const text = await response.text();
       let message = text;
@@ -46,6 +77,16 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs: nu
       } catch {
         // Keep text as message
       }
+
+      // Only force logout on 401 Unauthorized, or 403 specifically caused by a suspended organization.
+      // Normal 403 business-rule errors (e.g. employee plan limit reached) must NOT log the user out.
+      const isSessionRevoked =
+        response.status === 401 ||
+        (response.status === 403 && message.toLowerCase().includes('suspended'));
+      if (isSessionRevoked && !AUTH_PATHS.has(path)) {
+        notifyUnauthorized();
+      }
+
       throw new ApiError(response.status, message || `HTTP ${response.status}`);
     }
 
@@ -68,6 +109,10 @@ function PUT<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 }
 
+function PATCH<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
 function DELETE<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' });
 }
@@ -80,6 +125,54 @@ export interface HealthResponse {
 }
 export function getHealth(): Promise<HealthResponse> {
   return GET<HealthResponse>('/health');
+}
+
+// Auth
+export function getMe(): Promise<AuthContextData> {
+  return GET<AuthContextData>('/auth/me');
+}
+export function login(data: { email: string; password: string }): Promise<{ user: AuthUser; organization: Organization | null }> {
+  return POST<{ user: AuthUser; organization: Organization | null }>('/auth/login', data);
+}
+export function signup(data: {
+  businessName: string;
+  fullName: string;
+  email: string;
+  password: string;
+}): Promise<{ user: AuthUser; organization: Organization | null }> {
+  return POST<{ user: AuthUser; organization: Organization | null }>('/auth/signup', data);
+}
+export function logout(): Promise<void> {
+  return POST<void>('/auth/logout', {});
+}
+
+// Super Admin
+export function listSuperAdminOrganizations(): Promise<SuperAdminOrganizationSummary[]> {
+  return GET<SuperAdminOrganizationSummary[]>('/super-admin/organizations');
+}
+export function createSuperAdminOrganization(data: {
+  businessName: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPassword: string;
+  plan: OrganizationPlan;
+  maxEmployees: number | null;
+}): Promise<SuperAdminOrganizationSummary> {
+  return POST<SuperAdminOrganizationSummary>('/super-admin/organizations', data);
+}
+export function updateSuperAdminOrganization(id: string, data: {
+  name?: string;
+  plan?: OrganizationPlan;
+  maxEmployees?: number | null;
+  status?: 'active' | 'suspended';
+}): Promise<Organization> {
+  return PATCH<Organization>(`/super-admin/organizations/${id}`, data);
+}
+export function resetSuperAdminOrgPassword(id: string, data: { newPassword: string }): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>(`/super-admin/organizations/${id}/reset-password`, data);
+}
+export function deleteSuperAdminOrganization(id: string): Promise<void> {
+  return DELETE<void>(`/super-admin/organizations/${id}`);
 }
 
 // Employees

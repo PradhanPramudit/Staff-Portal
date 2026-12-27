@@ -85,6 +85,25 @@ function writeJSON<T>(key: string, value: T): void {
   }
 }
 
+/**
+ * Clear every cached key so Organization A's data never flashes for Organization B.
+ * Called on login and logout.
+ */
+export function clearLocalCache(): void {
+  for (const k of Object.values(KEYS)) {
+    localStorage.removeItem(k);
+  }
+  localStorage.removeItem(`${STORAGE_PREFIX}initialized`);
+}
+
+/**
+ * True when the API responded 401/403, meaning the session is gone. These must
+ * never be silently papered over with stale localStorage data.
+ */
+export function isAuthError(err: unknown): err is api.ApiError {
+  return err instanceof api.ApiError && (err.status === 401 || err.status === 403);
+}
+
 // Silent cache helper: stores to localStorage without notifying subscribers.
 // Used only in read/get/list paths; notify() is reserved for user mutations only.
 function cacheJSON<T>(key: string, value: T): void {
@@ -104,7 +123,8 @@ export async function getSettings(): Promise<Settings> {
     const settings = await api.getSettingsFromAPI();
     cacheJSON(KEYS.settings, settings);
     return settings;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const stored = readJSON<Settings | null>(KEYS.settings, null);
     if (!stored) return { ...DEFAULT_SETTINGS };
     return { ...DEFAULT_SETTINGS, ...stored };
@@ -136,7 +156,8 @@ export async function listEmployees(options: { includeArchived?: boolean } = {})
     cacheJSON(KEYS.employees, list);
     if (options.includeArchived) return list;
     return list.filter((e) => !e.archivedAt);
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const list = readJSON<Employee[]>(KEYS.employees, []);
     if (options.includeArchived) return list;
     return list.filter((e) => !e.archivedAt);
@@ -147,6 +168,7 @@ export async function getEmployee(id: string): Promise<Employee | null> {
   try {
     return await api.getEmployee(id);
   } catch (err) {
+    if (isAuthError(err)) throw err;
     if (err instanceof api.ApiError && err.status === 404) return null;
     const list = await listEmployees({ includeArchived: true });
     return list.find((e) => e.id === id) || null;
@@ -272,7 +294,8 @@ export async function getAttendanceForDate(date: ISODate): Promise<AttendanceRec
     const list = await api.getAttendanceByDate(date);
     cacheJSON(KEYS.attendance, list);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
     return stored.filter((r) => r.date === date);
   }
@@ -283,7 +306,8 @@ export async function getAttendanceForMonth(month: MonthKey): Promise<Attendance
     const list = await api.listAttendance(month);
     cacheJSON(KEYS.attendance, list);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
     return stored.filter((r) => r.date.startsWith(month));
   }
@@ -302,7 +326,8 @@ export async function getAttendanceForEmployee(
     const list = await api.getAttendanceByEmployee(employeeId);
     cacheJSON(KEYS.attendance, list);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const stored = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
     return stored.filter((r) => {
       if (r.employeeId !== employeeId) return false;
@@ -381,7 +406,8 @@ export async function listAdvances(options: { employeeId?: string } = {}): Promi
     cacheJSON(KEYS.advances, list);
     if (options.employeeId) return list.filter((a) => a.employeeId === options.employeeId);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const list = readJSON<Advance[]>(KEYS.advances, []);
     if (options.employeeId) return list.filter((a) => a.employeeId === options.employeeId);
     return list;
@@ -498,7 +524,8 @@ export async function listAdjustments(month: MonthKey): Promise<PayrollAdjustmen
     const merged = [...stored.filter((a) => a.month !== month), ...list];
     cacheJSON(KEYS.adjustments, merged);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const list = readJSON<PayrollAdjustment[]>(KEYS.adjustments, []);
     return list.filter((a) => a.month === month);
   }
@@ -534,6 +561,7 @@ export async function getPayrollMonth(month: MonthKey): Promise<PayrollMonth | n
     cacheJSON(KEYS.payrollMonths, list);
     return pm;
   } catch (err) {
+    if (isAuthError(err)) throw err;
     if (err instanceof api.ApiError && err.status === 404) {
       return null; // Do NOT fall back to stale localStorage for payroll months
     }
@@ -547,7 +575,8 @@ export async function listPayrollMonths(): Promise<PayrollMonth[]> {
     const list = await api.listPayrollMonths();
     cacheJSON(KEYS.payrollMonths, list);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     return readJSON<PayrollMonth[]>(KEYS.payrollMonths, []);
   }
 }
@@ -665,7 +694,8 @@ export async function listActivities(limit = 10): Promise<ActivityEntry[]> {
     const list = await api.listActivities(limit);
     cacheJSON(KEYS.activities, list);
     return list;
-  } catch {
+  } catch (err) {
+    if (isAuthError(err)) throw err;
     const stored = readJSON<ActivityEntry[]>(KEYS.activities, []);
     return stored.slice(0, limit);
   }

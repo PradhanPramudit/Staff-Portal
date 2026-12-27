@@ -1,7 +1,6 @@
-import React, { useState, useEffect, createContext, useContext } from 'react';
+import React, { useState, createContext, useContext } from 'react';
 import { Sidebar } from './Sidebar';
 import { ToastContainer } from '../ui/ToastContainer';
-import { getSettings, subscribeToStorage } from '../../lib/storage';
 
 interface NavContextType {
   openMobileNav: () => void;
@@ -21,21 +20,7 @@ export interface AppShellProps {
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [businessName, setBusinessName] = useState('Himalayan Enterprises');
 
-  useEffect(() => {
-    const loadSettings = () => {
-      getSettings().then((s) => {
-        if (s.businessName) setBusinessName(s.businessName);
-      });
-    };
-    loadSettings();
-    return subscribeToStorage((key) => {
-      if (key.includes('settings')) {
-        loadSettings();
-      }
-    });
-  }, []);
 
   const openMobileNav = () => setMobileNavOpen(true);
   const closeMobileNav = () => setMobileNavOpen(false);
@@ -45,7 +30,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 antialiased font-sans flex">
         {/* Sidebar */}
         <Sidebar
-          businessName={businessName}
           isOpenMobile={mobileNavOpen}
           onCloseMobile={closeMobileNav}
         />

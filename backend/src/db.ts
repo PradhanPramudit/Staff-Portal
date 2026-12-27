@@ -45,11 +45,12 @@ export async function initSchema(): Promise<void> {
   await pool.query(await readFile(SCHEMA_PATH, 'utf8'));
   if ((rows[0]?.missing ?? REQUIRED_TABLES.length) > 0) console.log('Database schema created');
 
-  // Seed initial Super Admin account if none exists yet
-  const { rows: adminRows } = await pool.query<{ id: string }>(
-    `SELECT id FROM users WHERE role = 'super_admin' LIMIT 1`,
+  // Seed or sync initial Super Admin account from env (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD)
+  const { rows: adminRows } = await pool.query<{ id: string; email: string; password_hash: string }>(
+    `SELECT id, email, password_hash FROM users WHERE role = 'super_admin' ORDER BY created_at ASC LIMIT 1`,
   );
-  if (adminRows.length === 0) {
+  const existingAdmin = adminRows[0];
+  if (!existingAdmin) {
     const hash = await bcrypt.hash(config.superAdminPassword, 12);
     await pool.query(
       `INSERT INTO users (id, organization_id, full_name, email, password_hash, role)
@@ -58,6 +59,21 @@ export async function initSchema(): Promise<void> {
       [config.superAdminEmail, hash],
     );
     console.log(`Seeded Super Admin account: ${config.superAdminEmail}`);
+  } else {
+    const emailChanged = existingAdmin.email !== config.superAdminEmail;
+    const passwordMatches = await bcrypt.compare(config.superAdminPassword, existingAdmin.password_hash);
+    if (emailChanged || !passwordMatches) {
+      const nextHash = passwordMatches ? existingAdmin.password_hash : await bcrypt.hash(config.superAdminPassword, 12);
+      await pool.query(
+        `UPDATE users
+            SET email = $2, password_hash = $3, updated_at = now()
+          WHERE id = $1`,
+        [existingAdmin.id, config.superAdminEmail, nextHash],
+      );
+      // Clear stale sessions if credentials were rotated
+      await pool.query(`DELETE FROM sessions WHERE user_id = $1`, [existingAdmin.id]);
+      console.log(`Synced Super Admin account from env: ${config.superAdminEmail}`);
+    }
   }
 }
 

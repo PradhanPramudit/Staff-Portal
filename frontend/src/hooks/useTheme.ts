@@ -1,19 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getSettings, updateSettings } from '../lib/storage';
+import { useAuth } from './useAuth';
 import type { Settings } from '../types';
 
+const THEME_STORAGE_KEY = 'staffportal:theme';
+
+function readStoredTheme(): Settings['theme'] {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'system';
+}
+
 export function useTheme() {
-  const [theme, setThemeState] = useState<Settings['theme']>('system');
+  const { user } = useAuth();
+  const isOrgAdmin = user?.role === 'org_admin';
+
+  const [theme, setThemeState] = useState<Settings['theme']>(() => readStoredTheme());
   const [isDark, setIsDark] = useState<boolean>(() => {
     return document.documentElement.classList.contains('dark');
   });
-
-  useEffect(() => {
-    getSettings().then((s) => {
-      setThemeState(s.theme || 'system');
-      applyTheme(s.theme || 'system');
-    });
-  }, []);
 
   const applyTheme = useCallback((pref: Settings['theme']) => {
     const root = document.documentElement;
@@ -28,6 +37,26 @@ export function useTheme() {
       setIsDark(false);
     }
   }, []);
+
+  // Apply local theme immediately; only sync with org settings API for org_admin accounts.
+  useEffect(() => {
+    applyTheme(readStoredTheme());
+    if (!isOrgAdmin) return;
+    getSettings()
+      .then((s) => {
+        const nextTheme = s.theme || 'system';
+        setThemeState(nextTheme);
+        applyTheme(nextTheme);
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+        } catch {
+          // Ignore
+        }
+      })
+      .catch(() => {
+        // Never break UI if settings fetch fails
+      });
+  }, [isOrgAdmin, applyTheme]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -44,9 +73,20 @@ export function useTheme() {
     async (newTheme: Settings['theme']) => {
       setThemeState(newTheme);
       applyTheme(newTheme);
-      await updateSettings({ theme: newTheme });
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+      } catch {
+        // Ignore
+      }
+      if (isOrgAdmin) {
+        try {
+          await updateSettings({ theme: newTheme });
+        } catch {
+          // Local theme already applied
+        }
+      }
     },
-    [applyTheme]
+    [applyTheme, isOrgAdmin],
   );
 
   const toggleTheme = useCallback(async () => {

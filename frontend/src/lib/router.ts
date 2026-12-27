@@ -14,6 +14,9 @@ export interface RouteMatch {
     | 'payroll'
     | 'payslip'
     | 'settings'
+    | 'login'
+    | 'signup'
+    | 'super_admin'
     | 'not_found';
   params: Record<string, string>;
   query: Record<string, string>;
@@ -75,6 +78,18 @@ export function parseHash(hash: string): RouteMatch {
 
   if (segments[0] === 'settings') {
     return { path: '/settings', name: 'settings', params: {}, query };
+  }
+
+  if (segments[0] === 'login') {
+    return { path: '/login', name: 'login', params: {}, query };
+  }
+
+  if (segments[0] === 'signup') {
+    return { path: '/signup', name: 'signup', params: {}, query };
+  }
+
+  if (segments[0] === 'super-admin') {
+    return { path: '/super-admin', name: 'super_admin', params: {}, query };
   }
 
   return { path: `/${pathname}`, name: 'not_found', params: {}, query };

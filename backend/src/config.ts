@@ -12,7 +12,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const superAdminEmail = (process.env['SUPER_ADMIN_EMAIL'] ?? 'admin@staffportal.local').trim().toLowerCase();
-const superAdminPassword = process.env['SUPER_ADMIN_PASSWORD'] ?? 'Admin@12345';
+const superAdminPassword = (process.env['SUPER_ADMIN_PASSWORD'] ?? 'Admin@12345').trim();
 if (!process.env['SUPER_ADMIN_PASSWORD']) {
   console.warn('[config] SUPER_ADMIN_PASSWORD not set — using local dev default. Set SUPER_ADMIN_PASSWORD in production!');
 }
