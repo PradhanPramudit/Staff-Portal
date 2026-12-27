@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import bcrypt from 'bcryptjs';
 import { Pool, types } from 'pg';
 import type { PoolClient } from 'pg';
 import { config } from './config.js';
@@ -15,6 +16,9 @@ types.setTypeParser(types.builtins.DATE, (value) => value);
 export const pool = new Pool({ connectionString: config.databaseUrl });
 
 const REQUIRED_TABLES = [
+  'organizations',
+  'users',
+  'sessions',
   'employees',
   'attendance',
   'advances',
@@ -40,6 +44,21 @@ export async function initSchema(): Promise<void> {
   );
   await pool.query(await readFile(SCHEMA_PATH, 'utf8'));
   if ((rows[0]?.missing ?? REQUIRED_TABLES.length) > 0) console.log('Database schema created');
+
+  // Seed initial Super Admin account if none exists yet
+  const { rows: adminRows } = await pool.query<{ id: string }>(
+    `SELECT id FROM users WHERE role = 'super_admin' LIMIT 1`,
+  );
+  if (adminRows.length === 0) {
+    const hash = await bcrypt.hash(config.superAdminPassword, 12);
+    await pool.query(
+      `INSERT INTO users (id, organization_id, full_name, email, password_hash, role)
+       VALUES ('usr-super-admin', NULL, 'Super Admin', $1, $2, 'super_admin')
+       ON CONFLICT (email) DO NOTHING`,
+      [config.superAdminEmail, hash],
+    );
+    console.log(`Seeded Super Admin account: ${config.superAdminEmail}`);
+  }
 }
 
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

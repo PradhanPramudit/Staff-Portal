@@ -1,30 +1,35 @@
 import type { Request, Response } from 'express';
-import { pool } from '../db.js';
+import { pool, withTransaction } from '../db.js';
 import { requireRecord, readString, readEnum, readInt, readNullableInt, requireRow } from '../validate.js';
+import { getOrgId } from '../middleware/auth.js';
 import type { Settings, NumberFormat, DivisorMode, Theme } from '../types.js';
 
-export async function getSettings(_req: Request, res: Response): Promise<void> {
-  const { rows } = await pool.query<Settings>(
-    `SELECT business_name AS "businessName", currency_symbol AS "currencySymbol",
+const SETTINGS_SELECT = `business_name AS "businessName", currency_symbol AS "currencySymbol",
             number_format AS "numberFormat",
             jsonb_build_object('mode', divisor_mode, 'custom', divisor_custom) AS divisor,
             weekly_off AS "weeklyOff", theme,
-            max_advance_percent AS "maxAdvancePercent"
+            max_advance_percent AS "maxAdvancePercent"`;
+
+export async function getSettings(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
+  const { rows } = await pool.query<Settings>(
+    `SELECT ${SETTINGS_SELECT}
        FROM settings
-      WHERE id = 1`,
+      WHERE organization_id = $1`,
+    [orgId],
   );
   res.json(requireRow(rows, 'Settings'));
 }
 
 export async function updateSettings(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const existing = requireRow(
     (
       await pool.query<Settings>(
-        `SELECT business_name AS "businessName", currency_symbol AS "currencySymbol",
-                number_format AS "numberFormat",
-                jsonb_build_object('mode', divisor_mode, 'custom', divisor_custom) AS divisor,
-                weekly_off AS "weeklyOff", theme
-           FROM settings WHERE id = 1`,
+        `SELECT ${SETTINGS_SELECT}
+           FROM settings
+          WHERE organization_id = $1`,
+        [orgId],
       )
     ).rows,
     'Settings',
@@ -42,18 +47,26 @@ export async function updateSettings(req: Request, res: Response): Promise<void>
   const theme = readEnum<Theme>(body, 'theme', ['system', 'light', 'dark'], existing.theme);
   const maxAdvancePercent = readInt(body, 'maxAdvancePercent', existing.maxAdvancePercent, { min: 1, max: 200 });
 
-  const { rows } = await pool.query<Settings>(
-    `UPDATE settings
-        SET business_name = $1, currency_symbol = $2, number_format = $3,
-            divisor_mode = $4, divisor_custom = $5, weekly_off = $6, theme = $7,
-            max_advance_percent = $8
-      WHERE id = 1
-      RETURNING business_name AS "businessName", currency_symbol AS "currencySymbol",
-                number_format AS "numberFormat",
-                jsonb_build_object('mode', divisor_mode, 'custom', divisor_custom) AS divisor,
-                weekly_off AS "weeklyOff", theme,
-                max_advance_percent AS "maxAdvancePercent"`,
-    [businessName, currencySymbol, numberFormat, divisorMode, divisorCustom, weeklyOff, theme, maxAdvancePercent],
-  );
-  res.json(requireRow(rows, 'Settings'));
+  const updated = await withTransaction(async (client) => {
+    const { rows } = await client.query<Settings>(
+      `UPDATE settings
+          SET business_name = $2, currency_symbol = $3, number_format = $4,
+              divisor_mode = $5, divisor_custom = $6, weekly_off = $7, theme = $8,
+              max_advance_percent = $9
+        WHERE organization_id = $1
+        RETURNING ${SETTINGS_SELECT}`,
+      [orgId, businessName, currencySymbol, numberFormat, divisorMode, divisorCustom, weeklyOff, theme, maxAdvancePercent],
+    );
+
+    if (businessName !== existing.businessName) {
+      await client.query(
+        `UPDATE organizations SET name = $2, updated_at = now() WHERE id = $1`,
+        [orgId, businessName],
+      );
+    }
+
+    return requireRow(rows, 'Settings');
+  });
+
+  res.json(updated);
 }

@@ -1,33 +1,82 @@
--- Staff Portal schema. Idempotent: safe to run more than once.
+-- Staff Portal schema (multi-organization). Idempotent: safe to run more than once.
 -- Money is integer paisa (BIGINT). Dates are DATE; months are 'YYYY-MM'.
 
+-- ============================================================================
+-- ORGANIZATIONS, USERS & SESSIONS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS organizations (
+  id             TEXT PRIMARY KEY,
+  name           TEXT NOT NULL,
+  slug           TEXT UNIQUE NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  plan           TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro', 'enterprise')),
+  max_employees  INT DEFAULT 10 CHECK (max_employees IS NULL OR max_employees > 0),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Default organization used to preserve any pre-multi-org data cleanly
+INSERT INTO organizations (id, name, slug, status, plan, max_employees)
+VALUES ('org-default', 'Himalayan Enterprises', 'default', 'active', 'pro', 50)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS users (
+  id               TEXT PRIMARY KEY,
+  organization_id  TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+  full_name        TEXT NOT NULL,
+  email            TEXT UNIQUE NOT NULL,
+  password_hash    TEXT NOT NULL,
+  role             TEXT NOT NULL CHECK (role IN ('super_admin', 'org_admin')),
+  last_login_at    TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS users_org_idx ON users (organization_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at);
+
+-- ============================================================================
+-- TENANT-SCOPED DOMAIN TABLES
+-- ============================================================================
+
 CREATE TABLE IF NOT EXISTS employees (
-  id            TEXT PRIMARY KEY,
-  full_name     TEXT NOT NULL,
-  phone         TEXT NOT NULL DEFAULT '',
-  department    TEXT NOT NULL DEFAULT '',
-  role          TEXT NOT NULL DEFAULT '',
-  base_salary   BIGINT NOT NULL CHECK (base_salary >= 0),
-  joining_date  DATE NOT NULL,
-  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-  archived_at   TIMESTAMPTZ,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  id               TEXT PRIMARY KEY,
+  organization_id  TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
+  full_name        TEXT NOT NULL,
+  phone            TEXT NOT NULL DEFAULT '',
+  department       TEXT NOT NULL DEFAULT '',
+  role             TEXT NOT NULL DEFAULT '',
+  base_salary      BIGINT NOT NULL CHECK (base_salary >= 0),
+  joining_date     DATE NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  archived_at      TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS attendance (
-  id           SERIAL PRIMARY KEY,
-  employee_id  TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  date         DATE NOT NULL,
-  status       TEXT NOT NULL CHECK (status IN ('present', 'absent', 'half_day', 'paid_leave', 'holiday')),
-  note         TEXT,
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  id               SERIAL PRIMARY KEY,
+  organization_id  TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
+  employee_id      TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  date             DATE NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('present', 'absent', 'half_day', 'paid_leave', 'holiday')),
+  note             TEXT,
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (employee_id, date)
 );
 CREATE INDEX IF NOT EXISTS attendance_date_idx ON attendance (date);
 
 CREATE TABLE IF NOT EXISTS advances (
   id                    TEXT PRIMARY KEY,
+  organization_id       TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
   employee_id           TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   date                  DATE NOT NULL,
   amount                BIGINT NOT NULL CHECK (amount > 0),
@@ -43,6 +92,7 @@ CREATE TABLE IF NOT EXISTS advances (
 CREATE INDEX IF NOT EXISTS advances_employee_idx ON advances (employee_id);
 
 CREATE TABLE IF NOT EXISTS payroll_adjustments (
+  organization_id   TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
   employee_id       TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   month             VARCHAR(7) NOT NULL CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   bonus             BIGINT NOT NULL DEFAULT 0 CHECK (bonus >= 0),
@@ -52,38 +102,43 @@ CREATE TABLE IF NOT EXISTS payroll_adjustments (
 );
 
 CREATE TABLE IF NOT EXISTS payroll_months (
-  month         VARCHAR(7) PRIMARY KEY CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-  finalized     BOOLEAN NOT NULL DEFAULT false,
-  finalized_at  TIMESTAMPTZ,
-  finalized_by  TEXT,
-  rows          JSONB
+  organization_id  TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
+  month            VARCHAR(7) NOT NULL CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  finalized        BOOLEAN NOT NULL DEFAULT false,
+  finalized_at     TIMESTAMPTZ,
+  finalized_by     TEXT,
+  rows             JSONB,
+  PRIMARY KEY (organization_id, month)
 );
 
 CREATE TABLE IF NOT EXISTS activities (
-  id        TEXT PRIMARY KEY,
-  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  type      TEXT NOT NULL,
-  message   TEXT NOT NULL,
-  meta      JSONB
+  id               TEXT PRIMARY KEY,
+  organization_id  TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE,
+  at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+  type             TEXT NOT NULL,
+  message          TEXT NOT NULL,
+  meta             JSONB
 );
 CREATE INDEX IF NOT EXISTS activities_at_idx ON activities (at DESC);
 
 CREATE TABLE IF NOT EXISTS settings (
-  id               INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  business_name    TEXT NOT NULL DEFAULT 'Himalayan Enterprises',
-  currency_symbol  TEXT NOT NULL DEFAULT 'Rs.',
-  number_format    TEXT NOT NULL DEFAULT 'indian' CHECK (number_format IN ('indian', 'international')),
-  divisor_mode     TEXT NOT NULL DEFAULT '30' CHECK (divisor_mode IN ('30', 'month_days', 'custom')),
-  divisor_custom   INT NOT NULL DEFAULT 30 CHECK (divisor_custom > 0),
+  organization_id      TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+  business_name        TEXT NOT NULL DEFAULT 'Himalayan Enterprises',
+  currency_symbol      TEXT NOT NULL DEFAULT 'Rs.',
+  number_format        TEXT NOT NULL DEFAULT 'indian' CHECK (number_format IN ('indian', 'international')),
+  divisor_mode         TEXT NOT NULL DEFAULT '30' CHECK (divisor_mode IN ('30', 'month_days', 'custom')),
+  divisor_custom       INT NOT NULL DEFAULT 30 CHECK (divisor_custom > 0),
   -- 0 = Sunday … 6 = Saturday; NULL = no weekly off (every day is a working day)
-  weekly_off       INT DEFAULT 6 CONSTRAINT settings_weekly_off_check CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6)),
-  theme            TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark')),
-  max_advance_percent INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200)
+  weekly_off           INT DEFAULT 6 CONSTRAINT settings_weekly_off_check CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6)),
+  theme                TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark')),
+  max_advance_percent  INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200)
 );
-INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
--- Migration: databases created before "No weekly off" existed have weekly_off NOT NULL with a
--- 0–6-only check. Relax both once; a no-op on databases that are already migrated.
+-- ============================================================================
+-- IDEMPOTENT MIGRATIONS FOR EXISTING SINGLE-ORG DATABASES
+-- ============================================================================
+
+-- 1. Relax weekly_off NOT NULL on legacy databases
 DO $$
 BEGIN
   IF EXISTS (
@@ -100,8 +155,61 @@ BEGIN
   END IF;
 END $$;
 
--- Migration: add max_advance_percent column to settings if missing (existing databases).
+-- 2. Add max_advance_percent & over_cap if missing
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS max_advance_percent INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200);
-
--- Migration: add over_cap column to advances if missing (existing databases).
 ALTER TABLE advances ADD COLUMN IF NOT EXISTS over_cap BOOLEAN NOT NULL DEFAULT false;
+
+-- 3. Add organization_id column to legacy domain tables
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE advances ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE payroll_adjustments ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE payroll_months ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+
+-- 4. Migrate payroll_months PK from (month) -> (organization_id, month) if needed
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu
+        ON tc.constraint_name = kcu.constraint_name
+       AND tc.table_schema = kcu.table_schema
+     WHERE tc.table_schema = current_schema()
+       AND tc.table_name = 'payroll_months'
+       AND tc.constraint_type = 'PRIMARY KEY'
+     GROUP BY tc.constraint_name
+    HAVING COUNT(*) = 1
+  ) THEN
+    ALTER TABLE payroll_months DROP CONSTRAINT payroll_months_pkey;
+    ALTER TABLE payroll_months ADD PRIMARY KEY (organization_id, month);
+  END IF;
+END $$;
+
+-- 5. Migrate legacy settings table (id = 1) -> keyed by organization_id
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'settings'
+       AND column_name = 'organization_id'
+  ) THEN
+    ALTER TABLE settings ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
+    ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_pkey;
+    ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_id_check;
+    ALTER TABLE settings DROP COLUMN IF EXISTS id;
+    ALTER TABLE settings ADD PRIMARY KEY (organization_id);
+  END IF;
+END $$;
+
+-- Ensure default org always has a settings row
+INSERT INTO settings (organization_id) VALUES ('org-default') ON CONFLICT (organization_id) DO NOTHING;
+
+-- Tenant-scoping indexes
+CREATE INDEX IF NOT EXISTS employees_org_idx ON employees (organization_id);
+CREATE INDEX IF NOT EXISTS attendance_org_date_idx ON attendance (organization_id, date);
+CREATE INDEX IF NOT EXISTS advances_org_idx ON advances (organization_id);
+CREATE INDEX IF NOT EXISTS payroll_adjustments_org_idx ON payroll_adjustments (organization_id, month);
+CREATE INDEX IF NOT EXISTS activities_org_at_idx ON activities (organization_id, at DESC);

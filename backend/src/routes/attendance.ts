@@ -13,13 +13,14 @@ import {
   queryString,
   HttpError,
 } from '../validate.js';
+import { getOrgId } from '../middleware/auth.js';
 import type { AttendanceRecord, AttendanceStatus } from '../types.js';
 
-// Check if payroll month is finalized
-async function isPayrollMonthFinalized(client: typeof pool, month: string): Promise<boolean> {
+// Check if payroll month is finalized for this organization
+async function isPayrollMonthFinalized(client: typeof pool, orgId: string, month: string): Promise<boolean> {
   const { rows } = await client.query<{ finalized: boolean }>(
-    'SELECT finalized FROM payroll_months WHERE month = $1',
-    [month],
+    'SELECT finalized FROM payroll_months WHERE organization_id = $1 AND month = $2',
+    [orgId, month],
   );
   return rows[0]?.finalized ?? false;
 }
@@ -29,48 +30,55 @@ function getDayOfWeekFromISO(dateStr: string): number {
   return new Date(y, m - 1, d).getDay();
 }
 
-async function getConfiguredWeeklyOff(): Promise<number | null> {
+async function getConfiguredWeeklyOff(orgId: string): Promise<number | null> {
   const { rows } = await pool.query<{ weekly_off: number | null }>(
-    'SELECT weekly_off FROM settings WHERE id = 1',
+    'SELECT weekly_off FROM settings WHERE organization_id = $1',
+    [orgId],
   );
   return rows[0]?.weekly_off ?? null;
 }
 
 export async function listAttendance(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const month = queryString(req.query['month'], 'month');
   if (month) {
     parseMonth(month);
     const { rows } = await pool.query<AttendanceRecord>(
       `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
          FROM attendance
-        WHERE date >= $1::date AND date < ($1::date + interval '1 month')
+        WHERE organization_id = $1
+          AND date >= $2::date AND date < ($2::date + interval '1 month')
         ORDER BY date, employee_id`,
-      [month + '-01'],
+      [orgId, month + '-01'],
     );
     res.json(rows);
   } else {
     const { rows } = await pool.query<AttendanceRecord>(
       `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
          FROM attendance
+        WHERE organization_id = $1
         ORDER BY date DESC, employee_id
         LIMIT 1000`,
+      [orgId],
     );
     res.json(rows);
   }
 }
 
 export async function getAttendanceRecord(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const id = parseIntParam(req.params['id'] as string, 'id');
   const { rows } = await pool.query<AttendanceRecord>(
     `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
        FROM attendance
-      WHERE id = $1`,
-    [id],
+      WHERE id = $1 AND organization_id = $2`,
+    [id, orgId],
   );
   res.json(requireRow(rows, 'Attendance record'));
 }
 
 export async function upsertAttendance(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const body = requireRecord(req.body);
   const employeeId = readString(body, 'employeeId');
   const date = readDate(body, 'date');
@@ -78,15 +86,15 @@ export async function upsertAttendance(req: Request, res: Response): Promise<voi
   const note = readNullableString(body, 'note', null);
 
   // Reject weekly off day
-  const weeklyOff = await getConfiguredWeeklyOff();
+  const weeklyOff = await getConfiguredWeeklyOff(orgId);
   if (weeklyOff !== null && getDayOfWeekFromISO(date) === weeklyOff) {
     throw new HttpError(400, `Attendance cannot be marked on a weekly off day (${date}).`);
   }
 
-  // Reject dates before employee's joining date
+  // Verify employee belongs to this organization & reject dates before joining date
   const { rows: empRows } = await pool.query<{ joining_date: string }>(
-    'SELECT joining_date::text AS joining_date FROM employees WHERE id = $1',
-    [employeeId],
+    'SELECT joining_date::text AS joining_date FROM employees WHERE id = $1 AND organization_id = $2',
+    [employeeId, orgId],
   );
   const employee = empRows[0];
   if (!employee) throw new HttpError(404, 'Employee not found');
@@ -99,22 +107,23 @@ export async function upsertAttendance(req: Request, res: Response): Promise<voi
 
   // Check if payroll month is finalized
   const month = date.slice(0, 7);
-  if (await isPayrollMonthFinalized(pool, month)) {
+  if (await isPayrollMonthFinalized(pool, orgId, month)) {
     throw new HttpError(409, 'Payroll for this month is finalized. Unlock payroll to edit attendance.');
   }
 
   const { rows } = await pool.query<AttendanceRecord>(
-    `INSERT INTO attendance (employee_id, date, status, note, updated_at)
-     VALUES ($1, $2, $3, $4, now())
+    `INSERT INTO attendance (organization_id, employee_id, date, status, note, updated_at)
+     VALUES ($1, $2, $3, $4, $5, now())
      ON CONFLICT (employee_id, date) DO UPDATE
         SET status = EXCLUDED.status, note = EXCLUDED.note, updated_at = now()
      RETURNING id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"`,
-    [employeeId, date, status, note],
+    [orgId, employeeId, date, status, note],
   );
   res.json(requireRow(rows, 'Attendance record'));
 }
 
 export async function bulkUpsertAttendance(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const body = requireRecord(req.body);
   const rawRecords = requireArray(body['records'], 'records');
 
@@ -148,7 +157,7 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
   }
 
   // Reject weekly off days
-  const weeklyOff = await getConfiguredWeeklyOff();
+  const weeklyOff = await getConfiguredWeeklyOff(orgId);
   if (weeklyOff !== null) {
     for (const v of validated) {
       if (getDayOfWeekFromISO(v.date) === weeklyOff) {
@@ -157,12 +166,12 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
     }
   }
 
-  // Reject dates before each employee's joining date
+  // Verify every employee belongs to this organization & reject dates before joining date
   const empIds = Array.from(new Set(validated.map((v) => v.employeeId)));
   if (empIds.length > 0) {
     const { rows: empRows } = await pool.query<{ id: string; joining_date: string }>(
-      'SELECT id, joining_date::text AS joining_date FROM employees WHERE id = ANY($1::text[])',
-      [empIds],
+      'SELECT id, joining_date::text AS joining_date FROM employees WHERE organization_id = $1 AND id = ANY($2::text[])',
+      [orgId, empIds],
     );
     const joiningMap = new Map(empRows.map((e) => [e.id, e.joining_date]));
     for (const v of validated) {
@@ -180,9 +189,9 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
   }
 
   // Check if any payroll month is finalized (before transaction)
-  const monthsToCheck = Array.from(new Set(validated.map(v => v.date.slice(0, 7))));
+  const monthsToCheck = Array.from(new Set(validated.map((v) => v.date.slice(0, 7))));
   for (const month of monthsToCheck) {
-    if (await isPayrollMonthFinalized(pool, month)) {
+    if (await isPayrollMonthFinalized(pool, orgId, month)) {
       throw new HttpError(409, 'Payroll for this month is finalized. Unlock payroll to edit attendance.');
     }
   }
@@ -191,12 +200,12 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
     const list: AttendanceRecord[] = [];
     for (const v of validated) {
       const { rows } = await client.query<AttendanceRecord>(
-        `INSERT INTO attendance (employee_id, date, status, note, updated_at)
-         VALUES ($1, $2, $3, $4, now())
+        `INSERT INTO attendance (organization_id, employee_id, date, status, note, updated_at)
+         VALUES ($1, $2, $3, $4, $5, now())
          ON CONFLICT (employee_id, date) DO UPDATE
             SET status = EXCLUDED.status, note = EXCLUDED.note, updated_at = now()
          RETURNING id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"`,
-        [v.employeeId, v.date, v.status, v.note],
+        [orgId, v.employeeId, v.date, v.status, v.note],
       );
       if (rows[0]) list.push(rows[0]);
     }
@@ -207,27 +216,32 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
 }
 
 export async function deleteAttendanceRecord(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const id = parseIntParam(req.params['id'] as string, 'id');
-  const { rows } = await pool.query<{ date: string }>('SELECT date FROM attendance WHERE id = $1', [id]);
+  const { rows } = await pool.query<{ date: string }>(
+    'SELECT date::text AS date FROM attendance WHERE id = $1 AND organization_id = $2',
+    [id, orgId],
+  );
   if (rows[0]) {
     const month = rows[0].date.slice(0, 7);
-    if (await isPayrollMonthFinalized(pool, month)) {
+    if (await isPayrollMonthFinalized(pool, orgId, month)) {
       throw new HttpError(409, 'Payroll for this month is finalized. Unlock payroll to edit attendance.');
     }
   }
-  await pool.query('DELETE FROM attendance WHERE id = $1', [id]);
+  await pool.query('DELETE FROM attendance WHERE id = $1 AND organization_id = $2', [id, orgId]);
   res.status(204).send();
 }
 
 export async function getAttendanceByDate(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const date = queryString(req.query['date'], 'date');
   if (date) {
     const { rows } = await pool.query<AttendanceRecord>(
       `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
          FROM attendance
-        WHERE date = $1
+        WHERE organization_id = $1 AND date = $2
         ORDER BY employee_id`,
-      [date],
+      [orgId, date],
     );
     res.json(rows);
   } else {
@@ -236,23 +250,28 @@ export async function getAttendanceByDate(req: Request, res: Response): Promise<
 }
 
 export async function getAttendanceByEmployee(req: Request, res: Response): Promise<void> {
+  const orgId = getOrgId(req);
   const employeeId = req.params['employeeId'] as string;
   const month = queryString(req.query['month'], 'month');
-  const query = month
-    ? `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
+  if (month) {
+    parseMonth(month);
+    const { rows } = await pool.query<AttendanceRecord>(
+      `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
          FROM attendance
-        WHERE employee_id = $1 AND date >= $2::date AND date < ($2::date + interval '1 month')
-        ORDER BY date`
-    : `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
+        WHERE organization_id = $1 AND employee_id = $2
+          AND date >= $3::date AND date < ($3::date + interval '1 month')
+        ORDER BY date`,
+      [orgId, employeeId, month + '-01'],
+    );
+    res.json(rows);
+  } else {
+    const { rows } = await pool.query<AttendanceRecord>(
+      `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
          FROM attendance
-        WHERE employee_id = $1
-        ORDER BY date DESC`;
-  const { rows } = await pool.query<AttendanceRecord>(
-    month ? query : `SELECT id, employee_id AS "employeeId", date::text, status, note, updated_at AS "updatedAt"
-         FROM attendance
-        WHERE employee_id = $1
+        WHERE organization_id = $1 AND employee_id = $2
         ORDER BY date DESC`,
-    month ? [employeeId, month + '-01'] : [employeeId],
-  );
-  res.json(rows);
+      [orgId, employeeId],
+    );
+    res.json(rows);
+  }
 }
