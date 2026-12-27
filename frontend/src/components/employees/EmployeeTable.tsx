@@ -8,7 +8,9 @@ import {
   Archive,
   Eye,
   RotateCcw,
+  Trash2,
 } from 'lucide-react';
+import { Dialog } from '../ui/Dialog';
 import { employeeStatusBadge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import { formatPaisa } from '../../lib/money';
@@ -23,6 +25,7 @@ export interface EmployeeTableProps {
   onEdit: (employee: Employee) => void;
   onArchive: (employee: Employee) => void;
   onRestore?: (employee: Employee) => void;
+  onDelete?: (employee: Employee) => void;
 }
 
 type SortField = 'fullName' | 'department' | 'baseSalary' | 'joiningDate';
@@ -35,6 +38,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
   onEdit,
   onArchive,
   onRestore,
+  onDelete,
 }) => {
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
@@ -46,6 +50,10 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
   const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
   useEffect(() => {
     if (!openActionId) return;
@@ -83,6 +91,17 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
   const archivedCount = useMemo(() => {
     return allEmployees.filter((e) => Boolean(e.archivedAt)).length;
   }, [allEmployees]);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !onDelete) return;
+    setDeleteSubmitting(true);
+    try {
+      await onDelete(deleteTarget);
+      setDeleteTarget(null);
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
 
   const filteredAndSorted = useMemo(() => {
     // Source from allEmployees when viewing archived, otherwise from employees
@@ -368,6 +387,18 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                     <Archive className="w-3.5 h-3.5" />
                                     <span>Archive</span>
                                   </button>
+                                  <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+                                  <button
+                                    onClick={() => {
+                                      setOpenActionId(null);
+                                      setMenuPos(null);
+                                      setDeleteTarget(emp);
+                                    }}
+                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 text-red-700 font-semibold"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete Permanently</span>
+                                  </button>
                                 </>
                               )}
                             </div>,
@@ -422,6 +453,20 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
           </div>
         </>
       )}
+
+      {/* Confirmation Dialog for Permanent Delete */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Employee Permanently?"
+        description={
+          deleteTarget
+            ? `Permanently deleting ${deleteTarget.fullName} will also remove their attendance records, salary advances, and payroll adjustments. This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Permanently"
+        confirmVariant="destructive"
+        loading={deleteSubmitting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
-  );
-};

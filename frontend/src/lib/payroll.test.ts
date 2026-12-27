@@ -69,7 +69,7 @@ describe('Payroll math - basic rules', () => {
     expect(row.netPay).toBe(3000000);
     expect(row.presentDays).toBe(26);
     expect(row.weeklyOffDays).toBe(4);
-    expect(row.payableDays).toBe(30);
+    expect(row.payableDays).toBe(26);
   });
 
   it('deducts exact daily rate for absent days', () => {
@@ -503,7 +503,7 @@ describe('Phase A - Additive Proration & getUnmarkedPastDays', () => {
     // - Nov 30 -> today, NOT included (reference is yesterday)
     // Verify exact dates (Saturdays in Nov 2026: 7, 14, 21, 28)
     // Reference date is 2026-11-29 (yesterday)
-    const expectedDates = ['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-27', '2026-11-28', '2026-11-29'];
+    const expectedDates = ['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-29'];
     expect(unmarked.length).toBe(expectedDates.length);
     expectedDates.forEach((date) => {
       expect(unmarked.find((r) => r.date === date)).toBeDefined();

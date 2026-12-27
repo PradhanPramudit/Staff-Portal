@@ -237,6 +237,22 @@ export async function restoreEmployee(id: string): Promise<Employee> {
   }
 }
 
+export async function deleteEmployee(id: string): Promise<void> {
+  try {
+    await api.deleteEmployee(id);
+    await logActivity('employee_deleted', `Permanently deleted employee id: ${id}`);
+    const list = await listEmployees({ includeArchived: true });
+    writeJSON(KEYS.employees, list.filter((e) => e.id !== id));
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
+    const list = await listEmployees({ includeArchived: true });
+    writeJSON(KEYS.employees, list.filter((e) => e.id !== id));
+    await logActivity('employee_deleted', `Permanently deleted employee id: ${id}`);
+  }
+}
+
 // ============================================================================
 // ATTENDANCE
 // ============================================================================

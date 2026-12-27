@@ -12,6 +12,7 @@ import {
   saveEmployee,
   archiveEmployee,
   restoreEmployee,
+  deleteEmployee,
   getSettings,
   subscribeToStorage,
 } from '../lib/storage';
@@ -134,14 +135,14 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     }
   };
 
-  const handleRestoreEmployee = async (emp: Employee) => {
+  const handleDeleteEmployee = async (emp: Employee) => {
     try {
-      await restoreEmployee(emp.id);
+      await deleteEmployee(emp.id);
       await Promise.all([loadData(), loadAllEmployees()]);
-      success(`Restored ${emp.fullName}`);
+      success(`Permanently deleted ${emp.fullName}`);
     } catch (err) {
-      console.error('Failed to restore:', err);
-      error('Failed to restore employee.');
+      console.error('Failed to delete permanently:', err);
+      error('Failed to delete employee permanently.');
     }
   };
 
@@ -174,6 +175,7 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             onEdit={handleOpenEdit}
             onArchive={(emp) => setArchiveTarget(emp)}
             onRestore={handleRestoreEmployee}
+            onDelete={handleDeleteEmployee}
           />
         )}
       </div>

@@ -123,6 +123,7 @@ export interface ActivityEntry {
     | 'employee_updated'
     | 'employee_archived'
     | 'employee_restored'
+    | 'employee_deleted'
     | 'attendance_marked'
     | 'advance_created'
     | 'advance_status'
