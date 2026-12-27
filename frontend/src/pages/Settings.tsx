@@ -35,7 +35,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [numberFormat, setNumberFormat] = useState<'indian' | 'international'>('indian');
   const [divisorMode, setDivisorMode] = useState<DivisorMode>('30');
   const [customDivisor, setCustomDivisor] = useState('26');
-  const [weeklyOff, setWeeklyOff] = useState('6'); // 6 = Saturday
+  const [weeklyOff, setWeeklyOff] = useState('6'); // '6' = Saturday; 'none' = no weekly off
 
   // Reset modal state
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -56,7 +56,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       setNumberFormat(s.numberFormat || 'indian');
       setDivisorMode(s.divisor?.mode || '30');
       setCustomDivisor(s.divisor?.custom?.toString() || '26');
-      setWeeklyOff((s.weeklyOff ?? 6).toString());
+      setWeeklyOff(s.weeklyOff === null || s.weeklyOff === undefined ? 'none' : String(s.weeklyOff));
     });
   }, []);
 
@@ -82,7 +82,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
           mode: divisorMode,
           custom: customNum || 30,
         },
-        weeklyOff: parseInt(weeklyOff, 10),
+        weeklyOff: weeklyOff === 'none' ? null : parseInt(weeklyOff, 10),
       });
       success('Settings saved successfully');
     } catch (err) {
@@ -185,6 +185,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   };
 
   const weeklyOffOptions = [
+    { value: 'none', label: 'None / No weekly off (every day is a working day)' },
     { value: '0', label: 'Sunday' },
     { value: '1', label: 'Monday' },
     { value: '2', label: 'Tuesday' },
@@ -251,7 +252,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
                 value={weeklyOff}
                 onChange={(e) => setWeeklyOff(e.target.value)}
                 options={weeklyOffOptions}
-                helperText="Nepali businesses observe Saturday as the weekly rest day"
+                helperText="Nepali businesses observe Saturday as the weekly rest day. Select 'None' if there is no fixed weekly holiday."
               />
             </div>
           </div>

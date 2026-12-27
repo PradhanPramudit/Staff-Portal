@@ -96,6 +96,19 @@ export function readInt(
   return v;
 }
 
+/** Optional integer: absent keeps the fallback, null clears it. */
+export function readNullableInt(
+  o: Record<string, unknown>,
+  key: string,
+  fallback: number | null,
+  range: { min: number; max?: number },
+): number | null {
+  const v = o[key];
+  if (v === undefined) return fallback;
+  if (v === null) return null;
+  return readInt(o, key, undefined, range);
+}
+
 export function readBool(o: Record<string, unknown>, key: string): boolean {
   const v = o[key];
   if (typeof v !== 'boolean') throw bad(`${key} must be a boolean`);
@@ -118,23 +131,57 @@ export function readEnum<T extends string>(
   return match;
 }
 
+export const DATE_LIMIT_PAST_YEARS = 100;
+export const DATE_LIMIT_FUTURE_YEARS = 1;
+
+/**
+ * Accepted range for every date/month input: no more than 100 years before today and no more
+ * than 1 year after it. "Today" is the server's UTC date, so the range is widened by one day on
+ * each side to avoid rejecting clients ahead of or behind UTC (e.g. UTC+5:45) right at the edge.
+ */
+export function dateBounds(now: Date = new Date()): { min: string; max: string } {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  return {
+    min: new Date(Date.UTC(y - DATE_LIMIT_PAST_YEARS, m, d - 1)).toISOString().slice(0, 10),
+    max: new Date(Date.UTC(y + DATE_LIMIT_FUTURE_YEARS, m, d + 1)).toISOString().slice(0, 10),
+  };
+}
+
+const BOUNDS_HINT = `no more than ${DATE_LIMIT_PAST_YEARS} years in the past or ${DATE_LIMIT_FUTURE_YEARS} year in the future`;
+
 export function parseDate(value: string, key = 'date'): string {
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!valid) throw bad(`${key} must be a valid YYYY-MM-DD date`);
+  const { min, max } = dateBounds();
+  if (value < min || value > max) {
+    throw bad(`${key} must be between ${min} and ${max} (${BOUNDS_HINT})`);
+  }
   return value;
 }
 
 export function parseMonth(value: string, key = 'month'): string {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw bad(`${key} must be YYYY-MM`);
+  const { min, max } = dateBounds();
+  const minMonth = min.slice(0, 7);
+  const maxMonth = max.slice(0, 7);
+  if (value < minMonth || value > maxMonth) {
+    throw bad(`${key} must be between ${minMonth} and ${maxMonth} (${BOUNDS_HINT})`);
+  }
   return value;
 }
 
+// An omitted key returns the stored fallback unchecked, so legacy rows that predate the
+// bounds can still be edited (e.g. archived) without first fixing their dates.
 export function readDate(o: Record<string, unknown>, key: string, fallback?: string): string {
+  if (o[key] === undefined && fallback !== undefined) return fallback;
   return parseDate(readString(o, key, fallback), key);
 }
 
 export function readMonth(o: Record<string, unknown>, key: string, fallback?: string): string {
+  if (o[key] === undefined && fallback !== undefined) return fallback;
   return parseMonth(readString(o, key, fallback), key);
 }
 

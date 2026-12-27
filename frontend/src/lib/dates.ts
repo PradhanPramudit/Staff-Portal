@@ -21,6 +21,15 @@ export function todayISO(): ISODate {
   return format(new Date(), 'yyyy-MM-dd');
 }
 
+/**
+ * Format a Date as YYYY-MM-DD in the LOCAL timezone.
+ * Do not use `date.toISOString().slice(0, 10)` for local dates: in positive UTC
+ * offsets (e.g. UTC+5:45) it shifts the date back by one day.
+ */
+export function toISODate(date: Date): ISODate {
+  return format(date, 'yyyy-MM-dd');
+}
+
 export function currentMonthKey(): MonthKey {
   return format(new Date(), 'yyyy-MM');
 }
@@ -64,9 +73,34 @@ export function getMonthInterval(month: MonthKey): { start: Date; end: Date; day
   return { start, end, days };
 }
 
-export function isWeeklyOffDay(iso: ISODate, weeklyOffDay: number): boolean {
+/** `weeklyOffDay` is 0 (Sun)–6 (Sat); null means "no weekly off" and every day is a working day. */
+export function isWeeklyOffDay(iso: ISODate, weeklyOffDay: number | null): boolean {
+  if (weeklyOffDay === null) return false;
   const d = parseISO(iso);
   return getDay(d) === weeklyOffDay;
+}
+
+export const DATE_LIMIT_PAST_YEARS = 100;
+export const DATE_LIMIT_FUTURE_YEARS = 1;
+
+/**
+ * Shared min/max bounds for every date input: no more than 100 years before today
+ * and no more than 1 year after it. Mirrors backend/src/validate.ts dateBounds().
+ */
+export function dateBounds(now: Date = new Date()): { min: ISODate; max: ISODate } {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+  return {
+    min: toISODate(new Date(y - DATE_LIMIT_PAST_YEARS, m, d)),
+    max: toISODate(new Date(y + DATE_LIMIT_FUTURE_YEARS, m, d)),
+  };
+}
+
+/** Shared min/max bounds for month inputs (YYYY-MM), matching dateBounds(). */
+export function monthBounds(now: Date = new Date()): { min: MonthKey; max: MonthKey } {
+  const { min, max } = dateBounds(now);
+  return { min: min.slice(0, 7), max: max.slice(0, 7) };
 }
 
 export function prevMonthKey(month: MonthKey): MonthKey {

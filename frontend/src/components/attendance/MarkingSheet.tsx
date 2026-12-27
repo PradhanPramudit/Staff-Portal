@@ -72,8 +72,15 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
   const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
 
   const isFuture = date > todayISO();
-  const isDisabled = isFuture || isLocked;
+  const isDisabled = isFuture || isLocked || isWeeklyOff;
   const formattedDate = formatDisplayDate(date);
+
+  // Tooltip text for disabled controls, reflecting the active blocking reason.
+  const disabledReason = isLocked
+    ? 'Payroll finalized — unlock month to edit attendance.'
+    : isFuture
+    ? `Cannot record attendance for future dates (${formattedDate})`
+    : 'Attendance cannot be marked on a weekly off day.';
 
   // Initialize or re-sync local state when attendance / employees / date change
   useEffect(() => {
@@ -285,8 +292,8 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
       {isWeeklyOff && (
         <div className="p-3 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-          <span>
-            This day is the regular weekly off (Saturday). Attendance is optional and staff are paid base rate without deduction.
+          <span className="font-medium">
+            Weekly Off — attendance cannot be marked on a weekly off day. Staff are paid base rate without deduction.
           </span>
         </div>
       )}
@@ -386,9 +393,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                               }`}
                               title={
                                 isDisabled
-                                  ? isLocked
-                                    ? 'Payroll finalized — unlock month to edit attendance.'
-                                    : `Cannot record attendance for future dates (${formattedDate})`
+                                  ? disabledReason
                                   : `${cfg.label} (Press ${cfg.key})`
                               }
                             >
@@ -406,7 +411,15 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                           type="text"
                           disabled={isDisabled}
                           value={item?.note || ''}
-                          placeholder={isDisabled ? (isLocked ? 'Locked' : 'Disabled for future dates') : 'Add note (e.g. sick leave, late)'}
+                          placeholder={
+                            isDisabled
+                              ? isLocked
+                                ? 'Locked'
+                                : isFuture
+                                ? 'Disabled for future dates'
+                                : 'Weekly off'
+                              : 'Add note (e.g. sick leave, late)'
+                          }
                           onChange={(e) => handleSetNote(emp.id, e.target.value)}
                           onBlur={() => {
                             if (!item?.note?.trim()) setEditingNoteFor(null);

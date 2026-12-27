@@ -27,6 +27,7 @@ import {
   isWeeklyOffDay,
   formatShortDate,
   subDaysISO,
+  dateBounds,
 } from '../lib/dates';
 import { format, subDays, addDays, parseISO } from 'date-fns';
 import { useToast } from '../hooks/useToast';
@@ -119,6 +120,19 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
       error(`Cannot record attendance for future dates (${formatDisplayDate(selectedDate)}).`);
       return;
     }
+    if (settings && isWeeklyOffDay(selectedDate, settings.weeklyOff)) {
+      error(
+        `Attendance cannot be marked on a weekly off day (${formatDisplayDate(selectedDate)}).`
+      );
+      return;
+    }
+    const { min, max } = dateBounds();
+    if (selectedDate < min || selectedDate > max) {
+      error(
+        `Date is outside the allowed range (${min} to ${max}). Attendance dates must be no more than 100 years in the past or 1 year in the future.`
+      );
+      return;
+    }
     try {
       await setAttendanceBatch(records);
       success(`Saved attendance for ${formatShortDate(selectedDate)}`);
@@ -173,7 +187,8 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
     navigate(`/attendance?date=${date}`);
   };
 
-  const weeklyOffDay = settings?.weeklyOff ?? 6;
+  // null weeklyOff means "No weekly off" — no day is a weekly off.
+  const weeklyOffDay = settings?.weeklyOff ?? null;
   const isSelectedDateWeeklyOff = isWeeklyOffDay(selectedDate, weeklyOffDay);
   const isSelectedDateFuture = selectedDate > todayISO();
 
@@ -255,6 +270,8 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
                   <input
                     type="date"
                     value={selectedDate}
+                    min={dateBounds().min}
+                    max={dateBounds().max}
                     onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
                     className="text-xs px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono focus:outline-none focus:ring-2 focus:ring-accent-600"
                   />
@@ -279,7 +296,7 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
                 <span>{formatDisplayDate(selectedDate)}</span>
                 {isSelectedDateWeeklyOff && (
                   <span className="ml-2 text-[11px] font-normal text-amber-600 dark:text-amber-400">
-                    (Weekly Off — Saturday)
+                    (Weekly Off — Read Only)
                   </span>
                 )}
                 {isSelectedDateFuture && (

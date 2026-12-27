@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { pool } from '../db.js';
-import { requireRecord, readString, readEnum, readInt, requireRow } from '../validate.js';
+import { requireRecord, readString, readEnum, readInt, readNullableInt, requireRow } from '../validate.js';
 import type { Settings, NumberFormat, DivisorMode, Theme } from '../types.js';
 
 export async function getSettings(_req: Request, res: Response): Promise<void> {
@@ -37,7 +37,7 @@ export async function updateSettings(req: Request, res: Response): Promise<void>
   const divisorObj = typeof divisor === 'object' && divisor !== null ? (divisor as Record<string, unknown>) : existing.divisor;
   const divisorMode = readEnum<DivisorMode>(divisorObj, 'mode', ['30', 'month_days', 'custom'], existing.divisor.mode);
   const divisorCustom = readInt(divisorObj, 'custom', existing.divisor.custom, { min: 1 });
-  const weeklyOff = readInt(body, 'weeklyOff', existing.weeklyOff, { min: 0, max: 6 });
+  const weeklyOff = readNullableInt(body, 'weeklyOff', existing.weeklyOff, { min: 0, max: 6 });
   const theme = readEnum<Theme>(body, 'theme', ['system', 'light', 'dark'], existing.theme);
 
   const { rows } = await pool.query<Settings>(

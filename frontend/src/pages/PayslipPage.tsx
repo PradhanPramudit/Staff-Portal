@@ -14,7 +14,8 @@ import {
 } from '../lib/storage';
 import { computePayrollRow } from '../lib/payroll';
 import { formatPaisa, paisaToRupees, rupeesToWords } from '../lib/money';
-import { formatDisplayMonth, formatDisplayDate, getMonthInterval, todayISO } from '../lib/dates';
+import { formatDisplayMonth, formatDisplayDate, getMonthInterval, todayISO, toISODate } from '../lib/dates';
+import { unmarkedReferenceDate } from '../lib/payroll';
 import { navigate } from '../lib/router';
 import type { Employee, Settings, MonthKey, PayrollRow } from '../types';
 
@@ -63,10 +64,13 @@ export const PayslipPage: React.FC<PayslipPageProps> = ({
       // If not finalized, compute live row
       if (emp && s) {
         const adj = adjs.find((a) => a.employeeId === employeeId);
-        const isCurrentMonth = month === todayISO().slice(0, 7);
+        const today = todayISO();
+        const isCurrentMonth = month === today.slice(0, 7);
         const { end } = getMonthInterval(month);
-        const monthEndISO = end.toISOString().slice(0, 10);
-        const referenceDate = isCurrentMonth ? todayISO() : monthEndISO;
+        const monthEndISO = toISODate(end);
+        // Current month: count unmarked days only up to yesterday so today is never
+        // deducted before it has a chance to be marked (matches computePayrollMonth).
+        const referenceDate = isCurrentMonth ? unmarkedReferenceDate(today) : monthEndISO;
         const computed = computePayrollRow({
           employee: emp,
           month,

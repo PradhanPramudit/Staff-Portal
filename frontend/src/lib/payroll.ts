@@ -12,7 +12,17 @@ import type {
   ISODate,
   Paisa,
 } from '../types';
-import { getMonthInterval, getDaysInMonthKey, isWeeklyOffDay, isDateBefore, isDateAfter, todayISO } from './dates';
+import { getMonthInterval, getDaysInMonthKey, isWeeklyOffDay, isDateBefore, isDateAfter, todayISO, subDaysISO, toISODate } from './dates';
+
+/**
+ * Reference date for unmarked-day accounting: yesterday, relative to `refToday` (defaults to
+ * today). A day is only deducted as an unmarked absence once it is fully in the past, matching
+ * UnmarkedAttendanceBanner. On the 1st of the month yesterday falls in the previous month, so
+ * the reference lands before the month starts and no day in it counts as unmarked yet.
+ */
+export function unmarkedReferenceDate(refToday: ISODate = todayISO()): ISODate {
+  return subDaysISO(refToday, 1);
+}
 
 export interface ComputePayrollRowInput {
   employee: Employee;
@@ -80,8 +90,9 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
 
   const { days } = getMonthInterval(month);
   const totalDaysInMonth = days.length;
-  const weeklyOffDay = settings.weeklyOff ?? 6;
-  const refDate = referenceDate || todayISO();
+  const weeklyOffDay = settings.weeklyOff ?? null;
+  // Default to yesterday: today is not yet a "past" unmarked day (see unmarkedReferenceDate).
+  const refDate = referenceDate || unmarkedReferenceDate();
 
   // Map of date -> attendance status
   const attMap = new Map<string, AttendanceRecord>();
@@ -280,10 +291,15 @@ export function computePayrollMonth(input: ComputePayrollMonthInput): PayrollRow
   }
 
   const { end } = getMonthInterval(month);
-  const monthEndISO = end.toISOString().slice(0, 10);
-  const currentMonth = todayISO().slice(0, 7);
+  const monthEndISO = toISODate(end);
+  const today = todayISO();
+  const currentMonth = today.slice(0, 7);
   const isCurrentMonth = month === currentMonth;
-  const referenceDate = isCurrentMonth ? todayISO() : monthEndISO;
+  // Current month: count unmarked days only up to yesterday so today is never deducted
+  // before it has a chance to be marked. Past/future months: use the month end.
+  // On the 1st of the month, yesterday falls in the previous month, so the reference
+  // is before the 1st and zero days count as unmarked.
+  const referenceDate = isCurrentMonth ? unmarkedReferenceDate(today) : monthEndISO;
 
   const eligibleEmployees = employees.filter((emp) => {
     if (emp.archivedAt) return false;
@@ -373,12 +389,12 @@ export interface UnmarkedPastDay {
 export function getUnmarkedPastDays(input: GetUnmarkedPastDaysInput): UnmarkedPastDay[] {
   const { employees, month, attendance, settings, referenceDate } = input;
   const { days, end } = getMonthInterval(month);
-  const monthEndISO = end.toISOString().slice(0, 10);
+  const monthEndISO = toISODate(end);
   const today = todayISO();
   const rawRef = referenceDate || (monthEndISO > today ? today : monthEndISO);
   const refDate = rawRef > today ? today : rawRef;
 
-  const weeklyOffDay = settings.weeklyOff ?? 6;
+  const weeklyOffDay = settings.weeklyOff ?? null;
 
   // Map employeeId -> Set of recorded dates
   const attMap = new Map<string, Set<string>>();

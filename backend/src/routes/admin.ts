@@ -3,7 +3,7 @@
 
 import type { Request, Response } from 'express';
 import { withTransaction } from '../db.js';
-import { readString, readBool, readInt, readEnum, readNullableString, HttpError } from '../validate.js';
+import { readString, readBool, readInt, readNullableInt, readEnum, readNullableString, HttpError } from '../validate.js';
 import type { Employee, AttendanceRecord, Advance, PayrollAdjustment, PayrollMonth, ActivityEntry } from '../types.js';
 
 // ============================================================================
@@ -130,7 +130,9 @@ export async function importBackup(req: Request, res: Response): Promise<void> {
     const divisor = s.divisor as Record<string, unknown>;
     readEnum(divisor, 'mode', ['30', 'month_days', 'custom'], '30');
     readInt(divisor, 'custom', undefined, { min: 1 });
-    readInt(s, 'weeklyOff', undefined, { min: 0, max: 6 });
+    // Required key; null means "no weekly off".
+    if (s.weeklyOff === undefined) throw new HttpError(400, 'weeklyOff is required');
+    readNullableInt(s, 'weeklyOff', null, { min: 0, max: 6 });
     readEnum(s, 'theme', ['system', 'light', 'dark'], 'system');
   }
 

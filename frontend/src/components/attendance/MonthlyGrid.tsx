@@ -35,7 +35,8 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
   isLocked = false,
 }) => {
   const { days } = useMemo(() => getMonthInterval(month), [month]);
-  const weeklyOffDay = settings.weeklyOff ?? 6;
+  // null = no weekly off configured; every day is a working day.
+  const weeklyOffDay = settings.weeklyOff ?? null;
   const today = todayISO();
 
   // Map of `${employeeId}::${date}` -> AttendanceRecord
@@ -249,7 +250,8 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                       const rec = attLookup.get(`${emp.id}::${dateStr}`);
                       const isOff = isWeeklyOffDay(dateStr, weeklyOffDay);
                       const isFuture = dateStr > today;
-                      const isLockedDay = isLocked || isFuture;
+                      // Marking is blocked on weekly off days so staff cannot be penalized.
+                      const isLockedDay = isLocked || isFuture || isOff;
 
                       if (rec?.status === 'present') pCount++;
                       else if (rec?.status === 'absent') aCount++;
@@ -273,6 +275,8 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                               ? 'Payroll finalized — unlock month to edit attendance.'
                               : isFuture
                               ? `Future date (${dateStr}) - attendance blocked`
+                              : isOff
+                              ? `Weekly off (${dateStr}) - attendance cannot be marked`
                               : dateStr
                           }
                         >

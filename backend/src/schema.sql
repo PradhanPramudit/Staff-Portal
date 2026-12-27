@@ -74,7 +74,26 @@ CREATE TABLE IF NOT EXISTS settings (
   number_format    TEXT NOT NULL DEFAULT 'indian' CHECK (number_format IN ('indian', 'international')),
   divisor_mode     TEXT NOT NULL DEFAULT '30' CHECK (divisor_mode IN ('30', 'month_days', 'custom')),
   divisor_custom   INT NOT NULL DEFAULT 30 CHECK (divisor_custom > 0),
-  weekly_off       INT NOT NULL DEFAULT 6 CHECK (weekly_off BETWEEN 0 AND 6),
+  -- 0 = Sunday … 6 = Saturday; NULL = no weekly off (every day is a working day)
+  weekly_off       INT DEFAULT 6 CONSTRAINT settings_weekly_off_check CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6)),
   theme            TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark'))
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Migration: databases created before "No weekly off" existed have weekly_off NOT NULL with a
+-- 0–6-only check. Relax both once; a no-op on databases that are already migrated.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'settings'
+       AND column_name = 'weekly_off'
+       AND is_nullable = 'NO'
+  ) THEN
+    ALTER TABLE settings ALTER COLUMN weekly_off DROP NOT NULL;
+    ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_weekly_off_check;
+    ALTER TABLE settings ADD CONSTRAINT settings_weekly_off_check
+      CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6));
+  END IF;
+END $$;

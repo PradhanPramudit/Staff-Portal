@@ -66,7 +66,7 @@ export interface Settings {
   currencySymbol: string;
   numberFormat: NumberFormat;
   divisor: { mode: DivisorMode; custom: number };
-  weeklyOff: number;
+  weeklyOff: number | null; // 0 = Sunday … 6 = Saturday; null = no weekly off
   theme: Theme;
 }
 

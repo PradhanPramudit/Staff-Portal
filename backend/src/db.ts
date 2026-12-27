@@ -27,7 +27,10 @@ const REQUIRED_TABLES = [
 // Resolves for both `tsx src/index.ts` and compiled `dist/index.js` (tsc does not copy .sql files).
 const SCHEMA_PATH = new URL('../src/schema.sql', import.meta.url);
 
-/** Runs schema.sql when any table is missing. The script is idempotent. */
+/**
+ * Applies schema.sql on every start. The script is idempotent and also carries in-place
+ * migrations, so existing databases pick up schema changes, not just fresh ones.
+ */
 export async function initSchema(): Promise<void> {
   const { rows } = await pool.query<{ missing: number }>(
     `SELECT count(*)::int AS missing
@@ -35,9 +38,8 @@ export async function initSchema(): Promise<void> {
       WHERE to_regclass('public.' || t.name) IS NULL`,
     [REQUIRED_TABLES],
   );
-  if ((rows[0]?.missing ?? REQUIRED_TABLES.length) === 0) return;
   await pool.query(await readFile(SCHEMA_PATH, 'utf8'));
-  console.log('Database schema created');
+  if ((rows[0]?.missing ?? REQUIRED_TABLES.length) > 0) console.log('Database schema created');
 }
 
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

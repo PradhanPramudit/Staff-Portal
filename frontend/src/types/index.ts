@@ -111,7 +111,7 @@ export interface Settings {
     mode: DivisorMode;
     custom: number; // used when mode === 'custom'
   };
-  weeklyOff: number; // 0 = Sunday, 6 = Saturday (default 6 for Nepal)
+  weeklyOff: number | null; // 0 = Sunday … 6 = Saturday (default 6 for Nepal); null = no weekly off
   theme: 'system' | 'light' | 'dark';
 }
 
