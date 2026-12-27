@@ -36,6 +36,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [divisorMode, setDivisorMode] = useState<DivisorMode>('30');
   const [customDivisor, setCustomDivisor] = useState('26');
   const [weeklyOff, setWeeklyOff] = useState('6'); // '6' = Saturday; 'none' = no weekly off
+  const [maxAdvancePercent, setMaxAdvancePercent] = useState('100'); // percent of base salary
 
   // Reset modal state
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -57,6 +58,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       setDivisorMode(s.divisor?.mode || '30');
       setCustomDivisor(s.divisor?.custom?.toString() || '26');
       setWeeklyOff(s.weeklyOff === null || s.weeklyOff === undefined ? 'none' : String(s.weeklyOff));
+      setMaxAdvancePercent(String(s.maxAdvancePercent ?? 100));
     });
   }, []);
 
@@ -83,6 +85,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
           custom: customNum || 30,
         },
         weeklyOff: weeklyOff === 'none' ? null : parseInt(weeklyOff, 10),
+        maxAdvancePercent: parseInt(maxAdvancePercent, 10) || 100,
       });
       success('Settings saved successfully');
     } catch (err) {
@@ -230,6 +233,17 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
                 onChange={(e) => setCurrencySymbol(e.target.value)}
                 placeholder="Rs."
                 helperText="Default: Rs."
+              />
+
+              <Input
+                label="Max Advance Limit (% of Base Salary)"
+                required
+                type="number"
+                min="1"
+                max="200"
+                value={maxAdvancePercent}
+                onChange={(e) => setMaxAdvancePercent(e.target.value)}
+                helperText="Caps total active unrecovered advances per employee as a % of base salary (1-200). Default: 100%"
               />
             </div>
 

@@ -41,6 +41,7 @@ export interface Advance {
   installments: number;
   recoveryStartMonth: string;
   recovered: number;
+  overCap: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -68,6 +69,7 @@ export interface Settings {
   divisor: { mode: DivisorMode; custom: number };
   weeklyOff: number | null; // 0 = Sunday … 6 = Saturday; null = no weekly off
   theme: Theme;
+  maxAdvancePercent: number; // 1-200 (% of base salary)
 }
 
 export interface ActivityEntry {

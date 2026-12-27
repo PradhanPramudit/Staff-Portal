@@ -126,6 +126,13 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
       continue;
     }
 
+    // Weekly off days are always non-working rest days regardless of any historical record
+    // left over from a previous weekly-off setting.
+    if (isOff) {
+      weeklyOffDays++;
+      continue;
+    }
+
     const rec = attMap.get(date);
 
     if (rec) {
@@ -147,14 +154,9 @@ export function computePayrollRow(input: ComputePayrollRowInput): PayrollRow {
           break;
       }
     } else {
-      // No attendance record for this day
-      if (isOff) {
-        weeklyOffDays++;
-      } else {
-        // Working day with no record: only count as unmarked if date <= referenceDate
-        if (date <= refDate) {
-          unmarkedDays++;
-        }
+      // Working day with no record: only count as unmarked if date <= referenceDate
+      if (date <= refDate) {
+        unmarkedDays++;
       }
     }
   }

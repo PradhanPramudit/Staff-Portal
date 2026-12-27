@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Topbar } from '../components/layout/Topbar';
 import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
 import { TableSkeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import {
@@ -67,6 +68,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [loading, setLoading] = useState(true);
   const [catchUpLoading, setCatchUpLoading] = useState(false);
   const [dismissedCatchUpBanner, setDismissedCatchUpBanner] = useState(false);
+  const [catchUpConfirmAction, setCatchUpConfirmAction] = useState<'present' | 'absent' | null>(null);
 
   const today = todayISO();
   const curMonth = currentMonthKey();
@@ -156,26 +158,27 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     });
   }, [activeEmployees, settings, yesterdayISO, dismissedCatchUpBanner, monthlyAttendance]);
 
-  // Handle Mark All Absent for catch-up banner
-  const handleCatchUpMarkAllAbsent = async () => {
-    if (catchUpUnmarkedRecords.length === 0 || !settings) {
+  // Handle Mark All Present / Absent for catch-up banner
+  const handleConfirmCatchUpAction = async () => {
+    if (!catchUpConfirmAction || catchUpUnmarkedRecords.length === 0 || !settings) {
       return;
     }
+    const status = catchUpConfirmAction;
     setCatchUpLoading(true);
     const records = catchUpUnmarkedRecords.map((r) => ({
       employeeId: r.employeeId,
       date: r.date,
-      status: 'absent' as const,
-      note: 'Auto-marked absent from catch-up prompt',
+      status,
+      note: `Auto-marked ${status} from catch-up prompt`,
     }));
     try {
       await setAttendanceBatch(records);
-      success(`Marked ${records.length} unmarked record(s) as absent`);
+      success(`Marked ${records.length} unmarked record(s) as ${status}`);
+      setCatchUpConfirmAction(null);
       await loadData();
-      // Banner hides naturally when loadData refreshes monthlyAttendance and catchUpUnmarkedRecords becomes []
     } catch (err) {
       console.error(err);
-      error('Failed to mark unmarked records as absent');
+      error(`Failed to mark unmarked records as ${status}`);
     } finally {
       setCatchUpLoading(false);
     }
@@ -253,7 +256,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     }
   };
 
-  const isSaturday = isWeeklyOffDay(today, settings?.weeklyOff ?? 6);
+  const isTodayWeeklyOff = settings ? isWeeklyOffDay(today, settings.weeklyOff) : false;
 
   return (
     <div>
@@ -284,13 +287,13 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       />
 
       <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
-        {/* Weekly Off alert banner if today is Saturday */}
-        {isSaturday && (
+        {/* Weekly Off alert banner if today is the configured weekly off */}
+        {isTodayWeeklyOff && (
           <div className="p-3.5 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
               <span>
-                Today is Saturday (Regular Weekly Off in Nepal). Marking attendance is optional today.
+                Today is your configured Weekly Off day. Attendance marking is disabled for today.
               </span>
             </div>
             <Button
@@ -308,7 +311,9 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         {!dismissedCatchUpBanner && catchUpUnmarkedRecords.length > 0 && (
           <UnmarkedAttendanceBanner
             unmarkedRecords={catchUpUnmarkedRecords}
-            onMarkAllAbsent={handleCatchUpMarkAllAbsent}
+            onMarkAllPresent={() => setCatchUpConfirmAction('present')}
+            onMarkAllAbsent={() => setCatchUpConfirmAction('absent')}
+            onLeaveUnmarked={() => setDismissedCatchUpBanner(true)}
             onReviewDate={handleCatchUpReviewDate}
             onDismiss={() => setDismissedCatchUpBanner(true)}
             loading={catchUpLoading}
@@ -666,6 +671,28 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
           )}
         </div>
       </div>
+
+      {/* Confirmation Dialog for Catch-Up Bulk Mark */}
+      <Dialog
+        open={Boolean(catchUpConfirmAction)}
+        onClose={() => setCatchUpConfirmAction(null)}
+        title={
+          catchUpConfirmAction === 'present'
+            ? 'Mark All Unmarked Days as Present?'
+            : 'Mark All Unmarked Days as Absent?'
+        }
+        description={
+          catchUpConfirmAction === 'present'
+            ? `This will mark ${catchUpUnmarkedRecords.length} unmarked past working staff-day(s) as Present (weekly off days and pre-joining dates are skipped).`
+            : `This will mark ${catchUpUnmarkedRecords.length} unmarked past working staff-day(s) as Absent (weekly off days and pre-joining dates are skipped).`
+        }
+        confirmLabel={
+          catchUpConfirmAction === 'present' ? 'Mark All Present' : 'Mark All Absent'
+        }
+        confirmVariant={catchUpConfirmAction === 'present' ? 'primary' : 'destructive'}
+        loading={catchUpLoading}
+        onConfirm={handleConfirmCatchUpAction}
+      />
     </div>
   );
 };

@@ -11,6 +11,7 @@ import { MarkingSheet } from '../components/attendance/MarkingSheet';
 import { MonthlyGrid } from '../components/attendance/MonthlyGrid';
 import { TableSkeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Dialog } from '../components/ui/Dialog';
 import {
   listEmployees,
   getAttendanceForDate,
@@ -50,6 +51,9 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [payrollMonth, setPayrollMonth] = useState<import('../types').PayrollMonth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dismissedCatchUpBanner, setDismissedCatchUpBanner] = useState(false);
+  const [catchUpConfirmAction, setCatchUpConfirmAction] = useState<'present' | 'absent' | null>(null);
+  const [catchUpSubmitting, setCatchUpSubmitting] = useState(false);
 
   const { success, error } = useToast();
 
@@ -163,27 +167,35 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
     });
   }, [employees, monthlyAttendance, settings, selectedMonth]);
 
-  const handleCatchUpMarkAllAbsent = async () => {
-    if (catchUpUnmarkedRecords.length === 0 || !settings) {
+  const handleConfirmCatchUpAction = async () => {
+    if (!catchUpConfirmAction || catchUpUnmarkedRecords.length === 0 || !settings) {
       return;
     }
+    const status = catchUpConfirmAction;
+    setCatchUpSubmitting(true);
     const records = catchUpUnmarkedRecords.map((r) => ({
       employeeId: r.employeeId,
       date: r.date,
-      status: 'absent' as const,
-      note: 'Auto-marked absent from catch-up prompt',
+      status,
+      note: `Auto-marked ${status} from catch-up prompt`,
     }));
     try {
       await setAttendanceBatch(records);
-      success(`Marked ${records.length} unmarked record(s) as absent`);
+      success(`Marked ${records.length} unmarked record(s) as ${status}`);
+      setCatchUpConfirmAction(null);
       await loadData();
     } catch (err) {
       console.error(err);
-      error('Failed to mark unmarked records as absent');
+      error(`Failed to mark unmarked records as ${status}`);
+    } finally {
+      setCatchUpSubmitting(false);
     }
   };
 
   const handleCatchUpReviewDate = (date: ISODate) => {
+    setSelectedDate(date);
+    setSelectedMonth(date.slice(0, 7));
+    setActiveTab('daily');
     navigate(`/attendance?date=${date}`);
   };
 
@@ -233,11 +245,15 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
 
       <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
         {/* Catch-up banner for unmarked past attendance */}
-        {catchUpUnmarkedRecords.length > 0 && (
+        {!dismissedCatchUpBanner && catchUpUnmarkedRecords.length > 0 && (
           <UnmarkedAttendanceBanner
             unmarkedRecords={catchUpUnmarkedRecords}
-            onMarkAllAbsent={handleCatchUpMarkAllAbsent}
+            onMarkAllPresent={() => setCatchUpConfirmAction('present')}
+            onMarkAllAbsent={() => setCatchUpConfirmAction('absent')}
+            onLeaveUnmarked={() => setDismissedCatchUpBanner(true)}
+            onDismiss={() => setDismissedCatchUpBanner(true)}
             onReviewDate={handleCatchUpReviewDate}
+            loading={catchUpSubmitting}
           />
         )}
 
@@ -329,6 +345,28 @@ export const AttendancePage: React.FC<{ onOpenMobileNav: () => void }> = ({
           />
         )}
       </div>
+
+      {/* Confirmation Dialog for Catch-Up Bulk Mark */}
+      <Dialog
+        open={Boolean(catchUpConfirmAction)}
+        onClose={() => setCatchUpConfirmAction(null)}
+        title={
+          catchUpConfirmAction === 'present'
+            ? 'Mark All Unmarked Days as Present?'
+            : 'Mark All Unmarked Days as Absent?'
+        }
+        description={
+          catchUpConfirmAction === 'present'
+            ? `This will mark ${catchUpUnmarkedRecords.length} unmarked past working staff-day(s) as Present (weekly off days and pre-joining dates are skipped). You can still edit any individual day afterward.`
+            : `This will mark ${catchUpUnmarkedRecords.length} unmarked past working staff-day(s) as Absent (weekly off days and pre-joining dates are skipped).`
+        }
+        confirmLabel={
+          catchUpConfirmAction === 'present' ? 'Mark All Present' : 'Mark All Absent'
+        }
+        confirmVariant={catchUpConfirmAction === 'present' ? 'primary' : 'destructive'}
+        loading={catchUpSubmitting}
+        onConfirm={handleConfirmCatchUpAction}
+      />
     </div>
   );
 };

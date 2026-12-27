@@ -130,7 +130,7 @@ export function listAdvances(): Promise<Advance[]> {
 export function createAdvance(data: Omit<Advance, 'id' | 'createdAt' | 'updatedAt' | 'recovered'>): Promise<Advance> {
   return POST<Advance>('/advances', data);
 }
-export function updateAdvance(id: string, data: Partial<Omit<Advance, 'id' | 'employeeId' | 'date' | 'amount' | 'createdAt' | 'updatedAt'>>): Promise<Advance> {
+export function updateAdvance(id: string, data: Partial<Omit<Advance, 'id' | 'employeeId' | 'createdAt' | 'updatedAt'>>): Promise<Advance> {
   return PUT<Advance>(`/advances/${id}`, data);
 }
 export function deleteAdvance(id: string): Promise<void> {

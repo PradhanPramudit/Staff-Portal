@@ -121,7 +121,7 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       await loadData();
     } catch (err) {
       console.error(err);
-      error('Failed to save salary advance');
+      error(err instanceof Error && err.message ? err.message : 'Failed to save salary advance');
     } finally {
       setFormLoading(false);
     }
@@ -134,7 +134,7 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       await loadData();
     } catch (err) {
       console.error(err);
-      error('Failed to update status');
+      error(err instanceof Error && err.message ? err.message : 'Failed to update status');
     }
   };
 
@@ -148,7 +148,7 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       await loadData();
     } catch (err) {
       console.error(err);
-      error('Failed to delete advance');
+      error(err instanceof Error && err.message ? err.message : 'Failed to delete advance');
     } finally {
       setDeleting(false);
     }
@@ -259,13 +259,17 @@ export const AdvancesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             : 'Issue an advance to an active staff member and schedule monthly deduction'
         }
       >
-        <AdvanceForm
-          employees={employees.filter((e) => e.status === 'active')}
-          initial={editingAdvance}
-          onSubmit={handleFormSubmit}
-          onCancel={() => setDrawerOpen(false)}
-          loading={formLoading}
-        />
+        {settings && (
+          <AdvanceForm
+            employees={employees.filter((e) => e.status === 'active')}
+            settings={settings}
+            advances={advances}
+            initial={editingAdvance}
+            onSubmit={handleFormSubmit}
+            onCancel={() => setDrawerOpen(false)}
+            loading={formLoading}
+          />
+        )}
       </Drawer>
 
       {/* Delete Dialog */}

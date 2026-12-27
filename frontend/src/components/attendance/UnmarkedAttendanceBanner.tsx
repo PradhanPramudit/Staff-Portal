@@ -6,7 +6,9 @@ import type { ISODate } from '../../types';
 
 export interface UnmarkedAttendanceBannerProps {
   unmarkedRecords: Array<{ employeeId: string; employeeName: string; date: ISODate }>;
-  onMarkAllAbsent: () => Promise<void>;
+  onMarkAllPresent?: () => Promise<void> | void;
+  onMarkAllAbsent: () => Promise<void> | void;
+  onLeaveUnmarked?: () => void;
   onReviewDate: (date: ISODate) => void;
   onDismiss?: () => void;
   loading?: boolean;
@@ -14,7 +16,9 @@ export interface UnmarkedAttendanceBannerProps {
 
 export const UnmarkedAttendanceBanner: React.FC<UnmarkedAttendanceBannerProps> = ({
   unmarkedRecords,
+  onMarkAllPresent,
   onMarkAllAbsent,
+  onLeaveUnmarked,
   onReviewDate,
   onDismiss,
   loading,
@@ -85,14 +89,17 @@ export const UnmarkedAttendanceBanner: React.FC<UnmarkedAttendanceBannerProps> =
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => onReviewDate(reviewDate)}
-              icon={<CalendarDays className="w-3.5 h-3.5" />}
-            >
-              Review in Sheet
-            </Button>
+            {onMarkAllPresent && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={onMarkAllPresent}
+                disabled={loading}
+                loading={loading}
+              >
+                Mark All Present
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -102,6 +109,24 @@ export const UnmarkedAttendanceBanner: React.FC<UnmarkedAttendanceBannerProps> =
             >
               Mark All Absent
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onReviewDate(reviewDate)}
+              icon={<CalendarDays className="w-3.5 h-3.5" />}
+            >
+              Review in Sheet
+            </Button>
+            {(onLeaveUnmarked || onDismiss) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onLeaveUnmarked ?? onDismiss}
+                disabled={loading}
+              >
+                Leave Unmarked
+              </Button>
+            )}
           </div>
         </div>
 

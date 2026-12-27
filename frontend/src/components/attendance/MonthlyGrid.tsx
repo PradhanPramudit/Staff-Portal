@@ -52,6 +52,16 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
 
   // Status cell style helper
   const renderStatusCell = (status: AttendanceStatus | undefined, isOff: boolean) => {
+    if (isOff) {
+      return (
+        <span
+          className="inline-block w-5 h-5 rounded-xs bg-zinc-200 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-mono text-[10px] leading-5 text-center"
+          title="Weekly Off"
+        >
+          —
+        </span>
+      );
+    }
     if (status === 'present') {
       return (
         <span
@@ -99,16 +109,6 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
           title="Holiday"
         >
           O
-        </span>
-      );
-    }
-    if (isOff) {
-      return (
-        <span
-          className="inline-block w-5 h-5 rounded-xs bg-zinc-200 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-mono text-[10px] leading-5 text-center"
-          title="Weekly Off"
-        >
-          —
         </span>
       );
     }
@@ -249,14 +249,17 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                     {days.map((dateStr: ISODate) => {
                       const rec = attLookup.get(`${emp.id}::${dateStr}`);
                       const isOff = isWeeklyOffDay(dateStr, weeklyOffDay);
+                      const isBeforeJoining = Boolean(emp.joiningDate && dateStr < emp.joiningDate);
                       const isFuture = dateStr > today;
-                      // Marking is blocked on weekly off days so staff cannot be penalized.
-                      const isLockedDay = isLocked || isFuture || isOff;
+                      // Marking is blocked on weekly off days and before an employee's joining date.
+                      const isLockedDay = isLocked || isFuture || isOff || isBeforeJoining;
 
-                      if (rec?.status === 'present') pCount++;
-                      else if (rec?.status === 'absent') aCount++;
-                      else if (rec?.status === 'half_day') hCount++;
-                      else if (rec?.status === 'paid_leave') lCount++;
+                      if (!isOff && !isBeforeJoining) {
+                        if (rec?.status === 'present') pCount++;
+                        else if (rec?.status === 'absent') aCount++;
+                        else if (rec?.status === 'half_day') hCount++;
+                        else if (rec?.status === 'paid_leave') lCount++;
+                      }
 
                       return (
                         <td
@@ -271,7 +274,9 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                             isOff ? 'bg-zinc-100/40 dark:bg-zinc-900/40' : ''
                           } ${isLockedDay ? 'cursor-not-allowed opacity-40' : ''}`}
                           title={
-                            isLocked
+                            isBeforeJoining
+                              ? `Before joining date (${emp.joiningDate})`
+                              : isLocked
                               ? 'Payroll finalized — unlock month to edit attendance.'
                               : isFuture
                               ? `Future date (${dateStr}) - attendance blocked`
@@ -280,7 +285,9 @@ export const MonthlyGrid: React.FC<MonthlyGridProps> = ({
                               : dateStr
                           }
                         >
-                          {renderStatusCell(rec?.status, isOff)}
+                          {isBeforeJoining
+                            ? renderStatusCell(undefined, false)
+                            : renderStatusCell(rec?.status, isOff)}
                         </td>
                       );
                     })}

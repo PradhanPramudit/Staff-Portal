@@ -228,7 +228,18 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                         </td>
 
                         <td className="px-4 py-3 text-center">
-                          {advanceStatusBadge(adv.status)}
+                          <div className="inline-flex items-center justify-center gap-1 flex-wrap">
+                            {advanceStatusBadge(adv.status)}
+                            {adv.overCap && (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
+                                title="Exceeds configured salary advance cap"
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                Over-Cap
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-4 py-3 text-zinc-500 dark:text-zinc-400 max-w-xs truncate" title={adv.note}>
@@ -317,13 +328,13 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                                   <span>Edit</span>
                                 </button>
 
-                                {adv.status === 'pending' && (
+                                {(adv.recovered || 0) === 0 && (
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setDeleteConfirmId(adv.id);
                                       setOpenActionId(null);
                                       setMenuPos(null);
+                                      onDelete(adv);
                                     }}
                                     className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
                                   >
@@ -365,7 +376,18 @@ export const AdvanceTable: React.FC<AdvanceTableProps> = ({
                         {formatDisplayDate(adv.date)} • {adv.note || 'No note'}
                       </p>
                     </div>
-                    {advanceStatusBadge(adv.status)}
+                    <div className="flex items-center gap-1 flex-wrap justify-end">
+                      {advanceStatusBadge(adv.status)}
+                      {adv.overCap && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
+                          title="Exceeds configured salary advance cap"
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          Over-Cap
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-1 border-t border-zinc-100 dark:border-zinc-800 font-mono">

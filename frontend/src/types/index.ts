@@ -48,6 +48,7 @@ export interface Advance {
   installments: number; // 1 = recover all in the first applicable month
   recoveryStartMonth: MonthKey;
   recovered: Paisa; // running total of paisa recovered so far
+  overCap: boolean; // true when the advance exceeds the configured salary cap
   createdAt: string;
   updatedAt: string;
 }
@@ -113,6 +114,7 @@ export interface Settings {
   };
   weeklyOff: number | null; // 0 = Sunday … 6 = Saturday (default 6 for Nepal); null = no weekly off
   theme: 'system' | 'light' | 'dark';
+  maxAdvancePercent: number; // 1-200 (% of base salary)
 }
 
 export interface ActivityEntry {

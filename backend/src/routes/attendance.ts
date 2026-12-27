@@ -24,6 +24,18 @@ async function isPayrollMonthFinalized(client: typeof pool, month: string): Prom
   return rows[0]?.finalized ?? false;
 }
 
+function getDayOfWeekFromISO(dateStr: string): number {
+  const [y = 0, m = 1, d = 1] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+
+async function getConfiguredWeeklyOff(): Promise<number | null> {
+  const { rows } = await pool.query<{ weekly_off: number | null }>(
+    'SELECT weekly_off FROM settings WHERE id = 1',
+  );
+  return rows[0]?.weekly_off ?? null;
+}
+
 export async function listAttendance(req: Request, res: Response): Promise<void> {
   const month = queryString(req.query['month'], 'month');
   if (month) {
@@ -61,9 +73,29 @@ export async function getAttendanceRecord(req: Request, res: Response): Promise<
 export async function upsertAttendance(req: Request, res: Response): Promise<void> {
   const body = requireRecord(req.body);
   const employeeId = readString(body, 'employeeId');
-  const date = readString(body, 'date');
+  const date = readDate(body, 'date');
   const status = readEnum<AttendanceStatus>(body, 'status', ['present', 'absent', 'half_day', 'paid_leave', 'holiday']);
   const note = readNullableString(body, 'note', null);
+
+  // Reject weekly off day
+  const weeklyOff = await getConfiguredWeeklyOff();
+  if (weeklyOff !== null && getDayOfWeekFromISO(date) === weeklyOff) {
+    throw new HttpError(400, `Attendance cannot be marked on a weekly off day (${date}).`);
+  }
+
+  // Reject dates before employee's joining date
+  const { rows: empRows } = await pool.query<{ joining_date: string }>(
+    'SELECT joining_date::text AS joining_date FROM employees WHERE id = $1',
+    [employeeId],
+  );
+  const employee = empRows[0];
+  if (!employee) throw new HttpError(404, 'Employee not found');
+  if (date < employee.joining_date) {
+    throw new HttpError(
+      400,
+      `Cannot mark attendance on ${date} — before employee's joining date (${employee.joining_date}).`,
+    );
+  }
 
   // Check if payroll month is finalized
   const month = date.slice(0, 7);
@@ -113,6 +145,38 @@ export async function bulkUpsertAttendance(req: Request, res: Response): Promise
     const status = readEnum<AttendanceStatus>(rec, 'status', ATTENDANCE_STATUSES);
     const note = readNullableString(rec, 'note', null);
     validated.push({ employeeId, date, status, note });
+  }
+
+  // Reject weekly off days
+  const weeklyOff = await getConfiguredWeeklyOff();
+  if (weeklyOff !== null) {
+    for (const v of validated) {
+      if (getDayOfWeekFromISO(v.date) === weeklyOff) {
+        throw new HttpError(400, `Attendance cannot be marked on a weekly off day (${v.date}).`);
+      }
+    }
+  }
+
+  // Reject dates before each employee's joining date
+  const empIds = Array.from(new Set(validated.map((v) => v.employeeId)));
+  if (empIds.length > 0) {
+    const { rows: empRows } = await pool.query<{ id: string; joining_date: string }>(
+      'SELECT id, joining_date::text AS joining_date FROM employees WHERE id = ANY($1::text[])',
+      [empIds],
+    );
+    const joiningMap = new Map(empRows.map((e) => [e.id, e.joining_date]));
+    for (const v of validated) {
+      const joiningDate = joiningMap.get(v.employeeId);
+      if (!joiningDate) {
+        throw new HttpError(404, `Employee ${v.employeeId} not found`);
+      }
+      if (v.date < joiningDate) {
+        throw new HttpError(
+          400,
+          `Cannot mark attendance on ${v.date} — before employee's joining date (${joiningDate}).`,
+        );
+      }
+    }
   }
 
   // Check if any payroll month is finalized (before transaction)

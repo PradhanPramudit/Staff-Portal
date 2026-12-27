@@ -372,6 +372,18 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                     <RotateCcw className="w-3.5 h-3.5" />
                                     <span>Restore</span>
                                   </button>
+                                  <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+                                  <button
+                                    onClick={() => {
+                                      setOpenActionId(null);
+                                      setMenuPos(null);
+                                      setDeleteTarget(emp);
+                                    }}
+                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-400 font-semibold"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
                                 </>
                               ) : (
                                 <>
@@ -394,10 +406,10 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                                       setMenuPos(null);
                                       setDeleteTarget(emp);
                                     }}
-                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 text-red-700 font-semibold"
+                                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-400 font-semibold"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Delete Permanently</span>
+                                    <span>Delete</span>
                                   </button>
                                 </>
                               )}
@@ -464,9 +476,11 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
             ? `Permanently deleting ${deleteTarget.fullName} will also remove their attendance records, salary advances, and payroll adjustments. This cannot be undone.`
             : ''
         }
-        confirmLabel="Delete Permanently"
+        confirmLabel="Delete"
         confirmVariant="destructive"
         loading={deleteSubmitting}
         onConfirm={handleConfirmDelete}
       />
     </div>
+  );
+};

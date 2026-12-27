@@ -95,10 +95,17 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
     setFocusedRowIndex(0);
   }, [date, attendance]);
 
+  const isBeforeJoining = useCallback(
+    (emp: Employee): boolean => Boolean(emp.joiningDate && date < emp.joiningDate),
+    [date]
+  );
+
   // Set status for an employee
   const handleSetStatus = useCallback(
     (employeeId: string, status: AttendanceStatus) => {
       if (isDisabled) return;
+      const emp = employees.find((e) => e.id === employeeId);
+      if (emp && isBeforeJoining(emp)) return;
       setLocalMap((prev) => {
         const next = new Map(prev);
         const existing = next.get(employeeId) || {};
@@ -109,12 +116,14 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
       });
       setHasChanges(true);
     },
-    [isDisabled]
+    [isDisabled, employees, isBeforeJoining]
   );
 
   // Set note
   const handleSetNote = (employeeId: string, note: string) => {
     if (isDisabled) return;
+    const emp = employees.find((e) => e.id === employeeId);
+    if (emp && isBeforeJoining(emp)) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       const existing = next.get(employeeId) || {};
@@ -124,12 +133,13 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
     setHasChanges(true);
   };
 
-  // "Mark all present" button
+  // "Mark all present" button (only for employees already joined on `date`)
   const handleMarkAllPresent = () => {
     if (isDisabled) return;
     setLocalMap((prev) => {
       const next = new Map(prev);
       for (const emp of employees) {
+        if (isBeforeJoining(emp)) continue;
         const existing = next.get(emp.id) || {};
         // Clear auto-marked note on any manual edit (even re-confirming)
         const shouldClearNote = isAutoMarkedNote(existing.note);
@@ -199,6 +209,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
     try {
       const recordsToSave: Array<Omit<AttendanceRecord, 'updatedAt'>> = [];
       for (const emp of employees) {
+        if (isBeforeJoining(emp)) continue;
         const item = localMap.get(emp.id);
         if (item?.status) {
           // Pass trimmed note if present, explicit undefined otherwise (allows clearing notes in PostgreSQL via ON CONFLICT DO UPDATE)
@@ -217,12 +228,15 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
     }
   };
 
-  // Stats calculation for the sheet
-  const markedCount = Array.from(localMap.values()).filter((v) => v.status).length;
-  const presentCount = Array.from(localMap.values()).filter((v) => v.status === 'present').length;
-  const absentCount = Array.from(localMap.values()).filter((v) => v.status === 'absent').length;
-  const halfDayCount = Array.from(localMap.values()).filter((v) => v.status === 'half_day').length;
-  const leaveCount = Array.from(localMap.values()).filter((v) => v.status === 'paid_leave').length;
+  // Stats calculation for the sheet (only eligible employees joined on or before `date`)
+  const eligibleEmployees = employees.filter((emp) => !isBeforeJoining(emp));
+  const eligibleIds = new Set(eligibleEmployees.map((e) => e.id));
+  const eligibleEntries = Array.from(localMap.entries()).filter(([empId]) => eligibleIds.has(empId));
+  const markedCount = eligibleEntries.filter(([, v]) => v.status).length;
+  const presentCount = eligibleEntries.filter(([, v]) => v.status === 'present').length;
+  const absentCount = eligibleEntries.filter(([, v]) => v.status === 'absent').length;
+  const halfDayCount = eligibleEntries.filter(([, v]) => v.status === 'half_day').length;
+  const leaveCount = eligibleEntries.filter(([, v]) => v.status === 'paid_leave').length;
 
   return (
     <div className="space-y-4">
@@ -273,7 +287,7 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
         <div className="flex items-center gap-3">
           <div className="text-xs text-zinc-500 font-mono">
-            <span>{markedCount}/{employees.length} marked</span>
+            <span>{markedCount}/{eligibleEmployees.length} marked</span>
           </div>
 
           <Button
@@ -329,7 +343,12 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
               {employees.map((emp, index) => {
-                const item = localMap.get(emp.id);
+                const beforeJoin = isBeforeJoining(emp);
+                const isRowDisabled = isDisabled || beforeJoin;
+                const rowDisabledReason = beforeJoin
+                  ? `Not joined yet — joins on ${formatDisplayDate(emp.joiningDate)}`
+                  : disabledReason;
+                const item = beforeJoin ? undefined : localMap.get(emp.id);
                 const currentStatus = item?.status;
                 const isFocused = index === focusedRowIndex;
 
@@ -341,7 +360,9 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                     }}
                     onClick={() => setFocusedRowIndex(index)}
                     className={`transition-colors cursor-pointer ${
-                      isFocused
+                      beforeJoin
+                        ? 'opacity-60 bg-zinc-50/60 dark:bg-zinc-900/40'
+                        : isFocused
                         ? 'bg-accent-50/40 dark:bg-accent-950/20 ring-1 ring-inset ring-accent-500/40'
                         : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40'
                     }`}
@@ -356,7 +377,14 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                           {emp.fullName.charAt(0).toUpperCase()}
                         </span>
                         <div>
-                          <span className="truncate block font-semibold">{emp.fullName}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate block font-semibold">{emp.fullName}</span>
+                            {beforeJoin && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                                Joins {formatDisplayDate(emp.joiningDate)}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-zinc-400 font-normal">{emp.role}</span>
                         </div>
                       </div>
@@ -378,22 +406,22 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                             <button
                               key={st}
                               type="button"
-                              disabled={isDisabled}
+                              disabled={isRowDisabled}
                               onClick={() => {
-                                if (isDisabled) return;
+                                if (isRowDisabled) return;
                                 setFocusedRowIndex(index);
                                 handleSetStatus(emp.id, st);
                               }}
                               className={`px-2.5 py-1 rounded text-xs font-semibold border transition-all select-none ${
-                                isDisabled
+                                isRowDisabled
                                   ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60 text-zinc-400 dark:text-zinc-500 border-zinc-200 dark:border-zinc-700'
                                   : active
                                   ? cfg.activeClass
                                   : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                               }`}
                               title={
-                                isDisabled
-                                  ? disabledReason
+                                isRowDisabled
+                                  ? rowDisabledReason
                                   : `${cfg.label} (Press ${cfg.key})`
                               }
                             >
@@ -406,13 +434,15 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
 
                     {/* Remarks Input */}
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      {editingNoteFor === emp.id || item?.note ? (
+                      {beforeJoin ? (
+                        <span className="text-[11px] text-zinc-400 italic">Not joined yet</span>
+                      ) : editingNoteFor === emp.id || item?.note ? (
                         <input
                           type="text"
-                          disabled={isDisabled}
+                          disabled={isRowDisabled}
                           value={item?.note || ''}
                           placeholder={
-                            isDisabled
+                            isRowDisabled
                               ? isLocked
                                 ? 'Locked'
                                 : isFuture
@@ -425,18 +455,18 @@ export const MarkingSheet: React.FC<MarkingSheetProps> = ({
                             if (!item?.note?.trim()) setEditingNoteFor(null);
                           }}
                           className={`w-full text-xs px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-accent-600 ${
-                            isDisabled ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60' : ''
+                            isRowDisabled ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/60' : ''
                           }`}
                         />
                       ) : (
                         <button
                           type="button"
-                          disabled={isDisabled}
+                          disabled={isRowDisabled}
                           onClick={() => {
-                            if (!isDisabled) setEditingNoteFor(emp.id);
+                            if (!isRowDisabled) setEditingNoteFor(emp.id);
                           }}
                           className={`text-xs italic ${
-                            isDisabled
+                            isRowDisabled
                               ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
                               : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
                           }`}

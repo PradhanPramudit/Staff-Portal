@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS advances (
   installments          INT NOT NULL DEFAULT 1 CHECK (installments >= 1),
   recovery_start_month  VARCHAR(7) NOT NULL CHECK (recovery_start_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   recovered             BIGINT NOT NULL DEFAULT 0 CHECK (recovered >= 0),
+  over_cap              BOOLEAN NOT NULL DEFAULT false,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -76,7 +77,8 @@ CREATE TABLE IF NOT EXISTS settings (
   divisor_custom   INT NOT NULL DEFAULT 30 CHECK (divisor_custom > 0),
   -- 0 = Sunday … 6 = Saturday; NULL = no weekly off (every day is a working day)
   weekly_off       INT DEFAULT 6 CONSTRAINT settings_weekly_off_check CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6)),
-  theme            TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark'))
+  theme            TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark')),
+  max_advance_percent INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200)
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
@@ -97,3 +99,9 @@ BEGIN
       CHECK (weekly_off IS NULL OR (weekly_off BETWEEN 0 AND 6));
   END IF;
 END $$;
+
+-- Migration: add max_advance_percent column to settings if missing (existing databases).
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS max_advance_percent INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200);
+
+-- Migration: add over_cap column to advances if missing (existing databases).
+ALTER TABLE advances ADD COLUMN IF NOT EXISTS over_cap BOOLEAN NOT NULL DEFAULT false;

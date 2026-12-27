@@ -129,6 +129,7 @@ export function generateSampleData(): BackupData {
     },
     weeklyOff: 6, // Saturday
     theme: 'system',
+    maxAdvancePercent: 100,
   };
 
   // Generate 3 months of attendance: 2 past months + current month
@@ -200,6 +201,7 @@ export function generateSampleData(): BackupData {
       installments: 3, // 5,000 Rs / mo
       recoveryStartMonth: monthM2,
       recovered: rupeesToPaisa(10000), // recovered 2 months already
+      overCap: false,
       createdAt: now,
       updatedAt: now,
     },
@@ -213,6 +215,7 @@ export function generateSampleData(): BackupData {
       installments: 2, // 10,000 Rs / mo
       recoveryStartMonth: monthM1,
       recovered: rupeesToPaisa(10000), // 1 month recovered
+      overCap: false,
       createdAt: now,
       updatedAt: now,
     },
@@ -226,6 +229,7 @@ export function generateSampleData(): BackupData {
       installments: 1,
       recoveryStartMonth: currentMonth,
       recovered: 0,
+      overCap: false,
       createdAt: now,
       updatedAt: now,
     },
@@ -239,6 +243,7 @@ export function generateSampleData(): BackupData {
       installments: 1,
       recoveryStartMonth: monthM2,
       recovered: rupeesToPaisa(10000),
+      overCap: false,
       createdAt: now,
       updatedAt: now,
     },

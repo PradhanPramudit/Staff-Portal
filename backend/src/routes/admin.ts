@@ -23,7 +23,8 @@ export async function resetDatabase(_req: Request, res: Response): Promise<void>
              divisor_mode = '30',
              divisor_custom = 30,
              weekly_off = 6,
-             theme = 'system'
+             theme = 'system',
+             max_advance_percent = 100
        WHERE id = 1;`
     );
   });
@@ -134,6 +135,7 @@ export async function importBackup(req: Request, res: Response): Promise<void> {
     if (s.weeklyOff === undefined) throw new HttpError(400, 'weeklyOff is required');
     readNullableInt(s, 'weeklyOff', null, { min: 0, max: 6 });
     readEnum(s, 'theme', ['system', 'light', 'dark'], 'system');
+    readInt(s, 'maxAdvancePercent', 100, { min: 1, max: 200 });
   }
 
   // Validate activities if provided
@@ -169,9 +171,10 @@ export async function importBackup(req: Request, res: Response): Promise<void> {
                divisor_mode = $4,
                divisor_custom = $5,
                weekly_off = $6,
-               theme = $7
+               theme = $7,
+               max_advance_percent = $8
          WHERE id = 1`,
-        [s.businessName, s.currencySymbol, s.numberFormat, divisor.mode, divisor.custom, s.weeklyOff, s.theme]
+        [s.businessName, s.currencySymbol, s.numberFormat, divisor.mode, divisor.custom, s.weeklyOff, s.theme, readInt(s, 'maxAdvancePercent', 100, { min: 1, max: 200 })]
       );
     }
 
@@ -201,10 +204,10 @@ export async function importBackup(req: Request, res: Response): Promise<void> {
     for (const adv of body.advances) {
       const a = adv as Advance;
       await client.query(
-        `INSERT INTO advances (id, employee_id, date, amount, note, status, installments, recovery_start_month, recovered, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        `INSERT INTO advances (id, employee_id, date, amount, note, status, installments, recovery_start_month, recovered, over_cap, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
            ON CONFLICT (id) DO NOTHING`,
-        [a.id, a.employeeId, a.date, a.amount, a.note, a.status, a.installments, a.recoveryStartMonth, a.recovered, a.createdAt, a.updatedAt]
+        [a.id, a.employeeId, a.date, a.amount, a.note, a.status, a.installments, a.recoveryStartMonth, a.recovered, Boolean(a.overCap), a.createdAt, a.updatedAt]
       );
     }
 

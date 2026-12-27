@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { pool } from '../db.js';
-import { requireRecord, readString, readInt, readEnum, readDate, readNullableTimestamp, requireRow } from '../validate.js';
+import { requireRecord, readString, readInt, readEnum, readDate, readNullableTimestamp, requireRow, HttpError } from '../validate.js';
 import type { Employee, EmployeeStatus } from '../types.js';
 
 export async function listEmployees(_req: Request, res: Response): Promise<void> {
@@ -38,6 +38,18 @@ export async function createEmployee(req: Request, res: Response): Promise<void>
   const status = readEnum<EmployeeStatus>(body, 'status', ['active', 'inactive'], 'active');
   const now = new Date().toISOString();
 
+  // Prevent ambiguous duplicate employee names (case-insensitive)
+  const { rows: dupRows } = await pool.query<{ id: string }>(
+    `SELECT id FROM employees WHERE LOWER(TRIM(full_name)) = LOWER(TRIM($1)) LIMIT 1`,
+    [fullName],
+  );
+  if (dupRows.length > 0) {
+    throw new HttpError(
+      409,
+      `An employee named "${fullName}" already exists. Please add a small identifier (e.g. department or #2) to distinguish them.`,
+    );
+  }
+
   const { rows } = await pool.query<Employee>(
     `INSERT INTO employees (id, full_name, phone, department, role, base_salary, joining_date, status, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -73,6 +85,18 @@ export async function updateEmployee(req: Request, res: Response): Promise<void>
   const joiningDate = readDate(body, 'joiningDate', existing.joiningDate);
   const status = readEnum<EmployeeStatus>(body, 'status', ['active', 'inactive'], existing.status);
   const archivedAt = readNullableTimestamp(body, 'archivedAt', existing.archivedAt ?? null);
+
+  // Prevent ambiguous duplicate employee names on rename
+  const { rows: dupRows } = await pool.query<{ id: string }>(
+    `SELECT id FROM employees WHERE LOWER(TRIM(full_name)) = LOWER(TRIM($1)) AND id <> $2 LIMIT 1`,
+    [fullName, id],
+  );
+  if (dupRows.length > 0) {
+    throw new HttpError(
+      409,
+      `An employee named "${fullName}" already exists. Please add a small identifier (e.g. department or #2) to distinguish them.`,
+    );
+  }
 
   const { rows } = await pool.query<Employee>(
     `UPDATE employees

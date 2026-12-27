@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   weeklyOff: 6, // Saturday (standard weekend in Nepal)
   theme: 'system',
+  maxAdvancePercent: 100,
 };
 
 // Event emitter so components can subscribe to storage updates
@@ -173,7 +174,10 @@ export async function saveEmployee(
       writeJSON(KEYS.employees, list);
       return created;
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listEmployees({ includeArchived: true });
     const now = new Date().toISOString();
     if (data.id) {
@@ -203,7 +207,10 @@ export async function archiveEmployee(id: string): Promise<Employee> {
     if (idx >= 0) list[idx] = updated;
     writeJSON(KEYS.employees, list);
     return updated;
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listEmployees({ includeArchived: true });
     const idx = list.findIndex((e) => e.id === id);
     if (idx === -1) throw new Error('Employee not found');
@@ -225,7 +232,10 @@ export async function restoreEmployee(id: string): Promise<Employee> {
     if (idx >= 0) list[idx] = updated;
     writeJSON(KEYS.employees, list);
     return updated;
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = await listEmployees({ includeArchived: true });
     const idx = list.findIndex((e) => e.id === id);
     if (idx === -1) throw new Error('Employee not found');
@@ -311,7 +321,10 @@ export async function setAttendance(record: Omit<AttendanceRecord, 'updatedAt'>)
     else list.push(saved);
     writeJSON(KEYS.attendance, list);
     return saved;
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
     const now = new Date().toISOString();
     const existingIdx = list.findIndex((r) => r.employeeId === record.employeeId && r.date === record.date);
@@ -338,7 +351,10 @@ export async function setAttendanceBatch(records: Array<Omit<AttendanceRecord, '
     }
     writeJSON(KEYS.attendance, list);
     await logActivity('attendance_marked', `Marked attendance for ${records.length} records (${records[0].date})`);
-  } catch {
+  } catch (err) {
+    if (err instanceof api.ApiError) {
+      throw err;
+    }
     const list = readJSON<AttendanceRecord[]>(KEYS.attendance, []);
     const now = new Date().toISOString();
     const keyMap = new Map<string, number>();
@@ -382,7 +398,19 @@ export async function saveAdvance(
 ): Promise<Advance> {
   try {
     if (data.id) {
-      const updated = await api.updateAdvance(data.id, { status: data.status, installments: data.installments, recoveryStartMonth: data.recoveryStartMonth, recovered: data.recovered ?? 0, note: data.note });
+      const payload: Partial<Omit<Advance, 'id' | 'employeeId' | 'createdAt' | 'updatedAt'>> = {
+        amount: data.amount,
+        date: data.date,
+        status: data.status,
+        installments: data.installments,
+        recoveryStartMonth: data.recoveryStartMonth,
+        note: data.note,
+        overCap: data.overCap,
+      };
+      if (data.recovered !== undefined) {
+        payload.recovered = data.recovered;
+      }
+      const updated = await api.updateAdvance(data.id, payload);
       await logActivity('advance_created', `Updated salary advance of Rs. ${Math.round(updated.amount / 100)}`);
       const list = await listAdvances();
       const idx = list.findIndex((a) => a.id === data.id);

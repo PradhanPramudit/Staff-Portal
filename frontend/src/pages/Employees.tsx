@@ -13,9 +13,16 @@ import {
   archiveEmployee,
   restoreEmployee,
   deleteEmployee,
+  setAttendanceBatch,
   getSettings,
   subscribeToStorage,
 } from '../lib/storage';
+import {
+  todayISO,
+  subDaysISO,
+  getMonthInterval,
+  isWeeklyOffDay,
+} from '../lib/dates';
 import { useToast } from '../hooks/useToast';
 import type { Employee, Settings } from '../types';
 
@@ -35,6 +42,9 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   // Archive modal state
   const [archiveTarget, setArchiveTarget] = useState<Employee | null>(null);
   const [archiveSubmitting, setArchiveSubmitting] = useState(false);
+
+  // Blocking API error dialog
+  const [submitErrorMsg, setSubmitErrorMsg] = useState<string | null>(null);
 
   const { success, error } = useToast();
 
@@ -82,23 +92,71 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   };
 
   const handleFormSubmit = async (
-    data: Omit<Employee, 'id' | 'createdAt' | 'updatedAt'>
+    data: Omit<Employee, 'id' | 'createdAt' | 'updatedAt'> & { autoMarkPastAttendance?: boolean }
   ) => {
     setFormSubmitting(true);
     try {
+      const { autoMarkPastAttendance, ...employeePayload } = data;
       if (editingEmployee) {
-        await saveEmployee({ ...data, id: editingEmployee.id });
-        success(`Updated profile for ${data.fullName}`);
+        await saveEmployee({ ...employeePayload, id: editingEmployee.id });
+        success(`Updated profile for ${employeePayload.fullName}`);
       } else {
-        await saveEmployee(data);
-        success(`Added ${data.fullName} to staff`);
+        const created = await saveEmployee(employeePayload);
+
+        // Optional backfill: mark past working days in the current month as Present
+        let autoMarkedCount = 0;
+        if (autoMarkPastAttendance) {
+          const today = todayISO();
+          const yesterday = subDaysISO(today, 1);
+          const currentMonth = today.slice(0, 7);
+          const firstDayOfCurrentMonth = `${currentMonth}-01`;
+          const startDate =
+            created.joiningDate > firstDayOfCurrentMonth
+              ? created.joiningDate
+              : firstDayOfCurrentMonth;
+
+          if (startDate <= yesterday && yesterday.slice(0, 7) === currentMonth) {
+            const { days } = getMonthInterval(currentMonth);
+            const weeklyOffDay = settings ? settings.weeklyOff : null;
+            const records = days
+              .filter(
+                (d) =>
+                  d >= startDate &&
+                  d <= yesterday &&
+                  !isWeeklyOffDay(d, weeklyOffDay)
+              )
+              .map((d) => ({
+                employeeId: created.id,
+                date: d,
+                status: 'present' as const,
+                note: 'Auto-marked present on onboarding',
+              }));
+
+            if (records.length > 0) {
+              await setAttendanceBatch(records);
+              autoMarkedCount = records.length;
+            }
+          }
+        }
+
+        if (autoMarkedCount > 0) {
+          success(
+            `Added ${created.fullName} and marked ${autoMarkedCount} past working day(s) as Present`
+          );
+        } else {
+          success(`Added ${created.fullName} to staff`);
+        }
       }
       setDrawerOpen(false);
       setEditingEmployee(null);
-      await loadData();
+      await Promise.all([loadData(), loadAllEmployees()]);
     } catch (err) {
       console.error(err);
-      error('Failed to save employee. Please try again.');
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to save employee. Please try again.';
+      setSubmitErrorMsg(msg);
     } finally {
       setFormSubmitting(false);
     }
@@ -132,6 +190,17 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       error('Failed to archive employee.');
     } finally {
       setArchiveSubmitting(false);
+    }
+  };
+
+  const handleRestoreEmployee = async (emp: Employee) => {
+    try {
+      await restoreEmployee(emp.id);
+      await Promise.all([loadData(), loadAllEmployees()]);
+      success(`Restored ${emp.fullName}`);
+    } catch (err) {
+      console.error('Failed to restore:', err);
+      error('Failed to restore employee.');
     }
   };
 
@@ -193,6 +262,7 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       >
         <EmployeeForm
           initial={editingEmployee}
+          existingEmployees={allEmployees}
           onSubmit={handleFormSubmit}
           onCancel={() => setDrawerOpen(false)}
           loading={formSubmitting}
@@ -213,6 +283,17 @@ export const EmployeesPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         confirmVariant="destructive"
         loading={archiveSubmitting}
         onConfirm={handleConfirmArchive}
+      />
+
+      {/* Blocking Error Dialog for backend validation failures */}
+      <Dialog
+        open={Boolean(submitErrorMsg)}
+        onClose={() => setSubmitErrorMsg(null)}
+        title="Could Not Save Employee"
+        description={submitErrorMsg ?? ''}
+        confirmLabel="OK"
+        confirmVariant="destructive"
+        onConfirm={() => setSubmitErrorMsg(null)}
       />
     </div>
   );

@@ -22,6 +22,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { EmployeeForm } from '../components/employees/EmployeeForm';
 import {
   getEmployee,
+  listEmployees,
   saveEmployee,
   archiveEmployee,
   restoreEmployee,
@@ -29,6 +30,7 @@ import {
   listAdvances,
   getSettings,
   listPayrollMonths,
+  subscribeToStorage,
 } from '../lib/storage';
 import { formatPaisa } from '../lib/money';
 import {
@@ -49,6 +51,7 @@ export const EmployeeDetailPage: React.FC<{
   onOpenMobileNav: () => void;
 }> = ({ id, onOpenMobileNav }) => {
   const [employee, setEmployee] = useState<Employee | null>(null);
+  const [allEmployees, setAllEmployees] = useState<Employee[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(currentMonthKey());
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
@@ -67,8 +70,9 @@ export const EmployeeDetailPage: React.FC<{
 
   const loadData = useCallback(async () => {
     try {
-      const [emp, s, att, advs, payrollMonths] = await Promise.all([
+      const [emp, allEmps, s, att, advs, payrollMonths] = await Promise.all([
         getEmployee(id),
+        listEmployees({ includeArchived: true }),
         getSettings(),
         getAttendanceForEmployee(id, selectedMonth),
         listAdvances({ employeeId: id }),
@@ -76,6 +80,7 @@ export const EmployeeDetailPage: React.FC<{
       ]);
 
       setEmployee(emp);
+      setAllEmployees(allEmps);
       setSettings(s);
       setAttendance(att);
       setAdvances(advs);
@@ -106,6 +111,11 @@ export const EmployeeDetailPage: React.FC<{
 
   useEffect(() => {
     loadData();
+    return subscribeToStorage((key) => {
+      if (key.includes('settings') || key.includes('employees') || key.includes('attendance') || key.includes('advances')) {
+        loadData();
+      }
+    });
   }, [loadData]);
 
   // Calendar month computation
@@ -121,7 +131,9 @@ export const EmployeeDetailPage: React.FC<{
     return map;
   }, [attendance]);
 
-  // Attendance stats for selected month
+  const weeklyOffDay = settings ? settings.weeklyOff : null;
+
+  // Attendance stats for selected month (exclude weekly off days and dates before joining)
   const monthStats = useMemo(() => {
     let present = 0;
     let absent = 0;
@@ -130,6 +142,8 @@ export const EmployeeDetailPage: React.FC<{
     let holiday = 0;
 
     for (const r of attendance) {
+      if (isWeeklyOffDay(r.date, weeklyOffDay)) continue;
+      if (employee?.joiningDate && r.date < employee.joiningDate) continue;
       if (r.status === 'present') present++;
       else if (r.status === 'absent') absent++;
       else if (r.status === 'half_day') halfDay++;
@@ -138,7 +152,7 @@ export const EmployeeDetailPage: React.FC<{
     }
 
     return { present, absent, halfDay, paidLeave, holiday };
-  }, [attendance]);
+  }, [attendance, weeklyOffDay, employee?.joiningDate]);
 
   // Outstanding advance balance
   const outstandingAdvance = useMemo(() => {
@@ -162,7 +176,7 @@ export const EmployeeDetailPage: React.FC<{
       await loadData();
     } catch (err) {
       console.error(err);
-      error('Failed to update employee');
+      error(err instanceof Error && err.message ? err.message : 'Failed to update employee');
     } finally {
       setFormLoading(false);
     }
@@ -220,8 +234,6 @@ export const EmployeeDetailPage: React.FC<{
       </div>
     );
   }
-
-  const weeklyOffDay = settings?.weeklyOff ?? 6;
 
   return (
     <div>
@@ -399,12 +411,15 @@ export const EmployeeDetailPage: React.FC<{
             {monthInterval.days.map((dateStr: ISODate) => {
               const rec = attMap.get(dateStr);
               const isOff = isWeeklyOffDay(dateStr, weeklyOffDay);
+              const isBeforeJoining = Boolean(employee.joiningDate && dateStr < employee.joiningDate);
               const dayNum = parseInt(dateStr.slice(8), 10);
 
-              let statusColor = 'bg-zinc-50 dark:bg-zinc-950/40 text-zinc-500 border-zinc-200 dark:border-zinc-800';
-              let badgeText = isOff ? 'Off' : '—';
+              let statusColor = isBeforeJoining
+                ? 'bg-zinc-50/40 dark:bg-zinc-950/20 text-zinc-300 dark:text-zinc-600 border-zinc-100 dark:border-zinc-800/60'
+                : 'bg-zinc-50 dark:bg-zinc-950/40 text-zinc-500 border-zinc-200 dark:border-zinc-800';
+              let badgeText = isBeforeJoining ? '—' : isOff ? 'Off' : '—';
 
-              if (rec) {
+              if (!isBeforeJoining && !isOff && rec) {
                 if (rec.status === 'present') {
                   statusColor = 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800';
                   badgeText = 'P';
@@ -579,6 +594,7 @@ export const EmployeeDetailPage: React.FC<{
       >
         <EmployeeForm
           initial={employee}
+          existingEmployees={allEmployees}
           onSubmit={handleEditSubmit}
           onCancel={() => setEditDrawerOpen(false)}
           loading={formLoading}

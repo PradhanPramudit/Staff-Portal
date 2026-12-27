@@ -16,6 +16,7 @@ const defaultSettings: Settings = {
   divisor: { mode: '30', custom: 30 },
   weeklyOff: 6, // Saturday
   theme: 'system',
+  maxAdvancePercent: 100,
 };
 
 function makeEmployee(overrides: Partial<Employee> = {}): Employee {
@@ -244,6 +245,7 @@ describe('Payroll math - edge cases', () => {
       installments: 1,
       recoveryStartMonth: '2026-11',
       recovered: 0,
+      overCap: true,
       createdAt: '2026-11-01T00:00:00Z',
       updatedAt: '2026-11-01T00:00:00Z',
     };
@@ -285,6 +287,7 @@ describe('Payroll math - edge cases', () => {
       installments: 3,
       recoveryStartMonth: '2026-10',
       recovered: rupeesToPaisa(10000), // first month was already recovered
+      overCap: false,
       createdAt: '2026-10-15T00:00:00Z',
       updatedAt: '2026-10-15T00:00:00Z',
     };
