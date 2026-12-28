@@ -16,6 +16,10 @@ export interface RouteMatch {
     | 'settings'
     | 'login'
     | 'signup'
+    | 'forgot_password'
+    | 'reset_password'
+    | 'verify_email'
+    | 'complete_signup'
     | 'super_admin'
     | 'not_found';
   params: Record<string, string>;
@@ -47,7 +51,7 @@ export function parseHash(hash: string): RouteMatch {
     return {
       path: `/employees/${segments[1]}`,
       name: 'employee_detail',
-      params: { id: segments[1] },
+      params: { id: segments[1]! },
       query,
     };
   }
@@ -64,12 +68,11 @@ export function parseHash(hash: string): RouteMatch {
     if (segments.length === 1) {
       return { path: '/payroll', name: 'payroll', params: {}, query };
     }
-    // #/payroll/:month/:employeeId
     if (segments.length >= 3) {
       return {
         path: `/payroll/${segments[1]}/${segments[2]}`,
         name: 'payslip',
-        params: { month: segments[1], employeeId: segments[2] },
+        params: { month: segments[1]!, employeeId: segments[2]! },
         query,
       };
     }
@@ -88,6 +91,22 @@ export function parseHash(hash: string): RouteMatch {
     return { path: '/signup', name: 'signup', params: {}, query };
   }
 
+  if (segments[0] === 'forgot-password') {
+    return { path: '/forgot-password', name: 'forgot_password', params: {}, query };
+  }
+
+  if (segments[0] === 'reset-password') {
+    return { path: '/reset-password', name: 'reset_password', params: {}, query };
+  }
+
+  if (segments[0] === 'verify-email') {
+    return { path: '/verify-email', name: 'verify_email', params: {}, query };
+  }
+
+  if (segments[0] === 'complete-signup') {
+    return { path: '/complete-signup', name: 'complete_signup', params: {}, query };
+  }
+
   if (segments[0] === 'super-admin') {
     return { path: '/super-admin', name: 'super_admin', params: {}, query };
   }
@@ -98,7 +117,6 @@ export function parseHash(hash: string): RouteMatch {
 export function navigate(to: string): void {
   const target = to.startsWith('#') ? to : `#${to.startsWith('/') ? to : '/' + to}`;
   if (window.location.hash === target) {
-    // Force re-dispatch if same hash
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   } else {
     window.location.hash = target;

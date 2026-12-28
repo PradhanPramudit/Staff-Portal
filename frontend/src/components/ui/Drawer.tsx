@@ -48,14 +48,14 @@ export const Drawer: React.FC<DrawerProps> = ({
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 transition-opacity"
+        className="fixed inset-0 bg-black/40 backdrop-blur-[1px] animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer panel */}
       <div
-        className={`relative w-full ${widths[width]} bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-pop flex flex-col h-full z-10`}
+        className={`relative w-full ${widths[width]} bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-pop flex flex-col h-full z-10 animate-drawer-enter`}
       >
         {/* Header */}
         <div className="flex items-start justify-between p-5 border-b border-zinc-200 dark:border-zinc-800">

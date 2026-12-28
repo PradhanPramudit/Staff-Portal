@@ -339,7 +339,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             <button
               type="button"
               onClick={() => navigate('/employees')}
-              className="relative p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950"
+              className="relative p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950 animate-card-enter stagger-1"
               aria-label="View active staff and employees"
             >
               {activeStaffCount > 0 && (
@@ -366,7 +366,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             <button
               type="button"
               onClick={() => navigate('/attendance')}
-              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950"
+              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950 animate-card-enter stagger-2"
               aria-label="View today's attendance rate and mark attendance"
             >
               <div className="flex items-center justify-between text-zinc-500 mb-1">
@@ -399,7 +399,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             <button
               type="button"
               onClick={() => navigate('/advances')}
-              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950"
+              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950 animate-card-enter stagger-3"
               aria-label="View salary advances given this month"
             >
               <div className="flex items-center justify-between text-zinc-500 mb-1">
@@ -426,7 +426,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             <button
               type="button"
               onClick={() => navigate('/payroll')}
-              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950"
+              className="p-4 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 hover:-translate-y-1 hover:shadow-md active:border-zinc-400 dark:active:border-zinc-600 active:translate-y-0 transition-all group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-accent-400 dark:focus-visible:ring-offset-zinc-950 animate-card-enter stagger-4"
               aria-label="Review estimated payroll payout for this month"
             >
               <div className="flex items-center justify-between text-zinc-500 mb-1">

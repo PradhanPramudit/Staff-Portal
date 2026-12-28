@@ -3,32 +3,44 @@
 // Cache disabled for multi-tab/cross-origin sync.
 
 import type {
-  AuthUser,
+  AnnouncementLevel,
   AuthContextData,
   Employee,
   AttendanceRecord,
   Advance,
   PayrollAdjustment,
   PayrollMonth,
+  PlatformSettings,
+  PublicAuthConfig,
   Settings,
   ActivityEntry,
   Organization,
   OrganizationPlan,
+  OrganizationStatus,
+  SignupMode,
+  SuperAdminAuditLog,
+  SuperAdminOrganizationDetail,
   SuperAdminOrganizationSummary,
 } from '../types';
 
 const BASE_URL = import.meta.env['VITE_API_URL'] ?? 'http://localhost:5000/api';
 
 // Auth paths that never trigger the onUnauthorized redirect (to avoid redirect loops).
-const AUTH_PATHS = new Set(['/auth/login', '/auth/signup', '/auth/me', '/auth/logout']);
+const AUTH_PATHS = new Set([
+  '/auth/public-config',
+  '/auth/login',
+  '/auth/signup',
+  '/auth/me',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/google/pending',
+  '/auth/google/complete',
+]);
 
 type UnauthorizedListener = () => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
 
-/**
- * Subscribe to 401/403 responses on non-auth endpoints. Callers (AuthProvider) use
- * this to clear local auth state and redirect to /login when the session is gone.
- */
 export function onUnauthorized(listener: UnauthorizedListener): () => void {
   unauthorizedListeners.add(listener);
   return () => unauthorizedListeners.delete(listener);
@@ -59,14 +71,18 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs: nu
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  // Disable browser cache for fresh DB reads
   headers.set('Cache-Control', 'no-store');
   headers.set('Pragma', 'no-cache');
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, headers, credentials: 'include', signal: controller.signal });
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: 'include',
+      signal: controller.signal,
+    });
 
     if (!response.ok) {
       const text = await response.text();
@@ -78,8 +94,6 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs: nu
         // Keep text as message
       }
 
-      // Only force logout on 401 Unauthorized, or 403 specifically caused by a suspended organization.
-      // Normal 403 business-rule errors (e.g. employee plan limit reached) must NOT log the user out.
       const isSessionRevoked =
         response.status === 401 ||
         (response.status === 403 && message.toLowerCase().includes('suspended'));
@@ -127,28 +141,67 @@ export function getHealth(): Promise<HealthResponse> {
   return GET<HealthResponse>('/health');
 }
 
-// Auth
+// Auth (Stage 1-3)
+export function getPublicAuthConfig(): Promise<PublicAuthConfig> {
+  return GET<PublicAuthConfig>('/auth/public-config');
+}
 export function getMe(): Promise<AuthContextData> {
   return GET<AuthContextData>('/auth/me');
 }
-export function login(data: { email: string; password: string }): Promise<{ user: AuthUser; organization: Organization | null }> {
-  return POST<{ user: AuthUser; organization: Organization | null }>('/auth/login', data);
+export function login(data: { email: string; password: string }): Promise<AuthContextData> {
+  return POST<AuthContextData>('/auth/login', data);
 }
 export function signup(data: {
   businessName: string;
   fullName: string;
   email: string;
   password: string;
-}): Promise<{ user: AuthUser; organization: Organization | null }> {
-  return POST<{ user: AuthUser; organization: Organization | null }>('/auth/signup', data);
+}): Promise<AuthContextData> {
+  return POST<AuthContextData>('/auth/signup', data);
 }
 export function logout(): Promise<void> {
   return POST<void>('/auth/logout', {});
+}
+export function changePassword(data: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>('/auth/change-password', data);
+}
+export function verifyEmail(data: { code: string }): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>('/auth/verify-email', data);
+}
+export function resendVerificationEmail(): Promise<{ success: boolean; alreadyVerified?: boolean }> {
+  return POST<{ success: boolean; alreadyVerified?: boolean }>('/auth/resend-verification', {});
+}
+export function forgotPassword(data: { email: string }): Promise<{ success: boolean; message: string }> {
+  return POST<{ success: boolean; message: string }>('/auth/forgot-password', data);
+}
+export function resetPassword(data: {
+  token: string;
+  newPassword: string;
+}): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>('/auth/reset-password', data);
+}
+export function getGoogleAuthUrl(): string {
+  return `${BASE_URL}/auth/google`;
+}
+export function getGooglePendingOnboarding(): Promise<{ email: string; fullName: string }> {
+  return GET<{ email: string; fullName: string }>('/auth/google/pending');
+}
+export function completeGoogleOnboarding(data: {
+  businessName: string;
+  fullName?: string;
+}): Promise<AuthContextData> {
+  return POST<AuthContextData>('/auth/google/complete', data);
 }
 
 // Super Admin
 export function listSuperAdminOrganizations(): Promise<SuperAdminOrganizationSummary[]> {
   return GET<SuperAdminOrganizationSummary[]>('/super-admin/organizations');
+}
+export function getSuperAdminOrganizationDetail(id: string): Promise<SuperAdminOrganizationDetail> {
+  return GET<SuperAdminOrganizationDetail>(`/super-admin/organizations/${id}`);
 }
 export function createSuperAdminOrganization(data: {
   businessName: string;
@@ -157,22 +210,65 @@ export function createSuperAdminOrganization(data: {
   ownerPassword: string;
   plan: OrganizationPlan;
   maxEmployees: number | null;
+  mustChangePassword?: boolean;
 }): Promise<SuperAdminOrganizationSummary> {
   return POST<SuperAdminOrganizationSummary>('/super-admin/organizations', data);
 }
-export function updateSuperAdminOrganization(id: string, data: {
-  name?: string;
-  plan?: OrganizationPlan;
-  maxEmployees?: number | null;
-  status?: 'active' | 'suspended';
-}): Promise<Organization> {
+export function updateSuperAdminOrganization(
+  id: string,
+  data: {
+    name?: string;
+    plan?: OrganizationPlan;
+    maxEmployees?: number | null;
+    status?: OrganizationStatus;
+  },
+): Promise<Organization> {
   return PATCH<Organization>(`/super-admin/organizations/${id}`, data);
 }
-export function resetSuperAdminOrgPassword(id: string, data: { newPassword: string }): Promise<{ success: boolean }> {
-  return POST<{ success: boolean }>(`/super-admin/organizations/${id}/reset-password`, data);
+export function resetSuperAdminOrgPassword(
+  id: string,
+  data: { newPassword?: string; generateRandom?: boolean; mustChangePassword?: boolean },
+): Promise<{ success: boolean; generatedPassword?: string }> {
+  return POST<{ success: boolean; generatedPassword?: string }>(
+    `/super-admin/organizations/${id}/reset-password`,
+    data,
+  );
+}
+export function verifySuperAdminOrgEmail(id: string): Promise<{ success: boolean }> {
+  return POST<{ success: boolean }>(`/super-admin/organizations/${id}/verify-email`, {});
+}
+export function revokeSuperAdminOrgSessions(
+  id: string,
+): Promise<{ success: boolean; revokedCount: number }> {
+  return POST<{ success: boolean; revokedCount: number }>(
+    `/super-admin/organizations/${id}/revoke-sessions`,
+    {},
+  );
 }
 export function deleteSuperAdminOrganization(id: string): Promise<void> {
   return DELETE<void>(`/super-admin/organizations/${id}`);
+}
+export function getSuperAdminPlatformSettings(): Promise<PlatformSettings> {
+  return GET<PlatformSettings>('/super-admin/platform-settings');
+}
+export function updateSuperAdminPlatformSettings(data: {
+  signupMode?: SignupMode;
+  requireEmailVerification?: boolean;
+  announcementEnabled?: boolean;
+  announcementMessage?: string;
+  announcementLevel?: AnnouncementLevel;
+}): Promise<PlatformSettings> {
+  return PUT<PlatformSettings>('/super-admin/platform-settings', data);
+}
+export function listSuperAdminAuditLogs(params?: {
+  limit?: number;
+  orgId?: string;
+}): Promise<SuperAdminAuditLog[]> {
+  const qs = new URLSearchParams();
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.orgId) qs.set('orgId', params.orgId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return GET<SuperAdminAuditLog[]>(`/super-admin/audit-logs${suffix}`);
 }
 
 // Employees

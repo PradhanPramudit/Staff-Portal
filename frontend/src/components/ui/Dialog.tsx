@@ -47,12 +47,12 @@ export const Dialog: React.FC<DialogProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 transition-opacity"
+        className="fixed inset-0 bg-black/40 backdrop-blur-[1px] animate-fade-in"
         onClick={() => !loading && onClose()}
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-md rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop p-5 z-10">
+      <div className="relative w-full max-w-md rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-pop p-5 z-10 animate-dialog-enter">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
             <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">

@@ -7,12 +7,18 @@ import {
   RotateCcw,
   Sparkles,
   Check,
+  ShieldCheck,
+  Lock,
+  MailCheck,
+  AlertCircle,
 } from 'lucide-react';
 import { Topbar } from '../components/layout/Topbar';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { Dialog } from '../components/ui/Dialog';
+import { Badge } from '../components/ui/Badge';
+import { PasswordStrengthBar } from '../components/auth/AuthWidgets';
 import {
   getSettings,
   updateSettings,
@@ -20,13 +26,17 @@ import {
   importAllData,
   resetAllData,
 } from '../lib/storage';
+import * as api from '../lib/api';
+import { navigate } from '../lib/router';
 import { generateSampleData } from '../lib/sampleData';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import type { DivisorMode, BackupData } from '../types';
 
 export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   onOpenMobileNav,
 }) => {
+  const { user, refreshAuth } = useAuth();
   const [saving, setSaving] = useState(false);
 
   // Form states
@@ -35,8 +45,17 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [numberFormat, setNumberFormat] = useState<'indian' | 'international'>('indian');
   const [divisorMode, setDivisorMode] = useState<DivisorMode>('30');
   const [customDivisor, setCustomDivisor] = useState('26');
-  const [weeklyOff, setWeeklyOff] = useState('6'); // '6' = Saturday; 'none' = no weekly off
-  const [maxAdvancePercent, setMaxAdvancePercent] = useState('100'); // percent of base salary
+  const [weeklyOff, setWeeklyOff] = useState('6');
+  const [maxAdvancePercent, setMaxAdvancePercent] = useState('100');
+
+  // Password change states
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [sendingVerify, setSendingVerify] = useState(false);
 
   // Reset modal state
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -93,6 +112,60 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
       error('Failed to save settings');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+
+    if (user?.hasPassword && !currentPassword) {
+      setPwdError('Please enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwdError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwdError('New password and confirmation do not match.');
+      return;
+    }
+
+    setPwdSaving(true);
+    try {
+      await api.changePassword({
+        ...(user?.hasPassword ? { currentPassword } : {}),
+        newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      success('Password updated! Other active sessions have been signed out.');
+      await refreshAuth();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update password.';
+      setPwdError(msg);
+      error(msg);
+    } finally {
+      setPwdSaving(false);
+    }
+  };
+
+  const handleStartEmailVerification = async () => {
+    setSendingVerify(true);
+    try {
+      await api.resendVerificationEmail();
+      success('Sent a 6-digit verification code to your email.');
+      navigate('/verify-email');
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('wait')) {
+        navigate('/verify-email');
+      } else {
+        error(err instanceof Error ? err.message : 'Failed to send verification code.');
+      }
+    } finally {
+      setSendingVerify(false);
     }
   };
 
@@ -198,11 +271,18 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     { value: '6', label: 'Saturday (Standard in Nepal)' },
   ];
 
+  const authMethodLabel =
+    user?.authProvider === 'both'
+      ? 'Email + Google'
+      : user?.authProvider === 'google'
+      ? 'Google OAuth'
+      : 'Email & Password';
+
   return (
     <div>
       <Topbar
         title="Settings"
-        subtitle="Business profile, payroll calculation divisor, weekly off day and data backups"
+        subtitle="Business profile, account security, payroll rules, and data backups"
         onOpenMobileNav={onOpenMobileNav}
       />
 
@@ -369,19 +449,128 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
 
           <div className="flex justify-end">
             <Button variant="primary" size="md" type="submit" loading={saving}>
-              Save Settings
+              Save Business Settings
             </Button>
           </div>
         </form>
 
-        {/* Card 3: Backup & Recovery */}
+        {/* Card 3: Account Security & Password Management */}
+        <div className="rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-accent-600 dark:text-accent-400" />
+                <span>Account Security & Password</span>
+              </h3>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Signed in as <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">{user?.email}</span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="neutral">{authMethodLabel}</Badge>
+              {user?.emailVerified ? (
+                <Badge variant="success">
+                  <span className="inline-flex items-center gap-1">
+                    <MailCheck className="w-3 h-3" /> Email Verified
+                  </span>
+                </Badge>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Badge variant="warning">
+                    <span className="inline-flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> Email Unverified
+                    </span>
+                  </Badge>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    loading={sendingVerify}
+                    onClick={handleStartEmailVerification}
+                  >
+                    Verify Email
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                {user?.hasPassword ? 'Change Account Password' : 'Set Local Password (enable email + password login)'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className="text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+              >
+                {showPwd ? 'Hide passwords' : 'Show passwords'}
+              </button>
+            </div>
+
+            {pwdError && (
+              <div className="p-3 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-300">
+                {pwdError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {user?.hasPassword && (
+                <Input
+                  label="Current Password"
+                  type={showPwd ? 'text' : 'password'}
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="••••••••"
+                  prefixNode={<Lock className="w-4 h-4 text-zinc-400" />}
+                />
+              )}
+
+              <div>
+                <Input
+                  label="New Password"
+                  type={showPwd ? 'text' : 'password'}
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Min. 8 characters"
+                  prefixNode={<Lock className="w-4 h-4 text-zinc-400" />}
+                />
+                <PasswordStrengthBar password={newPassword} />
+              </div>
+
+              <Input
+                label="Confirm New Password"
+                type={showPwd ? 'text' : 'password'}
+                required
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                prefixNode={<Lock className="w-4 h-4 text-zinc-400" />}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-zinc-500">
+                Updating your password automatically signs out other active sessions across devices.
+              </p>
+              <Button variant="secondary" size="sm" type="submit" loading={pwdSaving}>
+                {user?.hasPassword ? 'Update Password' : 'Set Password'}
+              </Button>
+            </div>
+          </form>
+        </div>
+
+        {/* Card 4: Backup & Recovery */}
         <div className="rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-xs space-y-4">
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
             <Download className="w-4 h-4 text-zinc-400" />
             <span>Data Backup & Portability</span>
           </h3>
           <p className="text-xs text-zinc-500">
-            Export all staff profiles, attendance logs, salary advances, and finalized payroll history as a single JSON file. You can import this file at any time on another browser or machine.
+            Export all staff profiles, attendance logs, salary advances, and finalized payroll history for your organization as a single JSON file.
           </p>
 
           <input
@@ -412,7 +601,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
           </div>
         </div>
 
-        {/* Card 4: Testing & Danger Zone */}
+        {/* Card 5: Testing & Danger Zone */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Sample Data */}
           <div className="rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-xs space-y-3 flex flex-col justify-between">
@@ -442,10 +631,10 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
             <div>
               <h3 className="text-sm font-semibold text-red-900 dark:text-red-300 flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-red-600 dark:text-red-400" />
-                <span>Reset All Data</span>
+                <span>Reset Organization Data</span>
               </h3>
               <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1">
-                Permanently wipes all staff members, attendance records, advances, and payroll history from local storage.
+                Permanently wipes all staff members, attendance records, advances, and payroll history for this organization.
               </p>
             </div>
             <div>
@@ -470,7 +659,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         open={sampleDialogOpen}
         onClose={() => setSampleDialogOpen(false)}
         title="Load Nepali Sample Data?"
-        description="This will replace current local records with a pre-configured sample dataset containing 8 staff members, 3 months of attendance, advances, and finalized payrolls."
+        description="This will replace current organization records with a pre-configured sample dataset containing 8 staff members, 3 months of attendance, advances, and finalized payrolls."
         confirmLabel="Load Sample Data"
         confirmVariant="primary"
         loading={sampleLoading}
@@ -482,7 +671,7 @@ export const SettingsPage: React.FC<{ onOpenMobileNav: () => void }> = ({
         open={resetDialogOpen}
         onClose={() => setResetDialogOpen(false)}
         title="Confirm Data Reset"
-        description="This action cannot be undone. All staff, attendance, and payroll records will be permanently deleted."
+        description="This action cannot be undone. All staff, attendance, and payroll records in your organization will be permanently deleted."
         confirmLabel="Wipe All Data"
         confirmVariant="destructive"
         loading={resetting}

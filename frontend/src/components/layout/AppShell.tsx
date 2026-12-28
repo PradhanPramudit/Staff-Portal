@@ -1,6 +1,7 @@
 import React, { useState, createContext, useContext } from 'react';
 import { Sidebar } from './Sidebar';
-import { ToastContainer } from '../ui/ToastContainer';
+import { AnnouncementBanner } from '../auth/AuthWidgets';
+import { useAuth } from '../../hooks/useAuth';
 
 interface NavContextType {
   openMobileNav: () => void;
@@ -20,7 +21,7 @@ export interface AppShellProps {
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
+  const { announcement } = useAuth();
 
   const openMobileNav = () => setMobileNavOpen(true);
   const closeMobileNav = () => setMobileNavOpen(false);
@@ -36,11 +37,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Main content container */}
         <div className="flex-1 md:pl-56 flex flex-col min-w-0">
+          <AnnouncementBanner announcement={announcement} />
           <main className="flex-1 pb-16">{children({ openMobileNav })}</main>
         </div>
-
-        {/* Global toasts */}
-        <ToastContainer />
       </div>
     </NavContext.Provider>
   );

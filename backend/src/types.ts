@@ -8,8 +8,11 @@ export type DivisorMode = '30' | 'month_days' | 'custom';
 export type NumberFormat = 'indian' | 'international';
 export type Theme = 'system' | 'light' | 'dark';
 export type UserRole = 'super_admin' | 'org_admin';
-export type OrganizationStatus = 'active' | 'suspended';
+export type OrganizationStatus = 'active' | 'pending' | 'suspended';
 export type OrganizationPlan = 'free' | 'pro' | 'enterprise';
+export type SignupMode = 'open' | 'approval' | 'closed';
+export type AnnouncementLevel = 'info' | 'warning' | 'critical';
+export type AuthProviderType = 'local' | 'google' | 'both';
 
 export interface Organization {
   id: string;
@@ -28,21 +31,81 @@ export interface AuthUser {
   fullName: string;
   email: string;
   role: UserRole;
+  emailVerified: boolean;
+  mustChangePassword: boolean;
+  hasPassword: boolean;
+  authProvider: AuthProviderType;
   lastLoginAt: string | null;
   createdAt: string;
+}
+
+export interface PlatformAnnouncement {
+  enabled: boolean;
+  message: string;
+  level: AnnouncementLevel;
+  updatedAt: string;
+}
+
+export interface PlatformSettings {
+  signupMode: SignupMode;
+  requireEmailVerification: boolean;
+  announcementEnabled: boolean;
+  announcementMessage: string;
+  announcementLevel: AnnouncementLevel;
+  updatedAt: string;
+  emailProvider: 'resend' | 'brevo' | 'console';
+  googleOAuthConfigured: boolean;
+}
+
+export interface PublicAuthConfig {
+  signupMode: SignupMode;
+  requireEmailVerification: boolean;
+  googleOAuthEnabled: boolean;
+  emailProviderConfigured: boolean;
+  announcement: PlatformAnnouncement | null;
 }
 
 export interface AuthContext {
   user: AuthUser;
   organization: Organization | null;
+  requireEmailVerification: boolean;
+  announcement: PlatformAnnouncement | null;
 }
 
 export interface SuperAdminOrganizationSummary extends Organization {
   ownerName: string | null;
   ownerEmail: string | null;
+  ownerEmailVerified: boolean;
+  ownerAuthProvider: AuthProviderType;
+  ownerMustChangePassword: boolean;
   lastLoginAt: string | null;
   activeEmployeeCount: number;
   totalEmployeeCount: number;
+}
+
+export interface SuperAdminOrganizationDetail extends SuperAdminOrganizationSummary {
+  archivedEmployeeCount: number;
+  activeSessionCount: number;
+  attendanceRecordCount: number;
+  lastAttendanceDate: string | null;
+  activeAdvanceCount: number;
+  pendingAdvanceCount: number;
+  unrecoveredAdvancePaisa: number;
+  finalizedPayrollCount: number;
+  lastFinalizedMonth: string | null;
+  activityCount: number;
+}
+
+export interface SuperAdminAuditLog {
+  id: string;
+  actorUserId: string | null;
+  actorEmail: string;
+  action: string;
+  targetOrgId: string | null;
+  targetOrgName: string | null;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string;
 }
 
 export interface Employee {

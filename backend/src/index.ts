@@ -4,14 +4,36 @@ import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { pool, initSchema } from './db.js';
 import { requireAuth, requireOrg, requireSuperAdmin } from './middleware/auth.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import { getHealth } from './routes/health.js';
-import { signup, login, logout, me } from './routes/auth.js';
+import {
+  getPublicAuthConfig,
+  signup,
+  login,
+  logout,
+  me,
+  changePassword,
+  verifyEmail,
+  resendVerification,
+  forgotPassword,
+  resetPassword,
+  googleAuthStart,
+  googleAuthCallback,
+  googleAuthPending,
+  googleAuthComplete,
+} from './routes/auth.js';
 import {
   listOrganizations,
+  getOrganizationDetail,
   createOrganization,
   updateOrganization,
   resetOrganizationPassword,
+  verifyOrganizationOwnerEmail,
+  revokeOrganizationSessions,
   deleteOrganization,
+  getSuperAdminPlatformSettings,
+  updateSuperAdminPlatformSettings,
+  listSuperAdminAuditLogs,
 } from './routes/superAdmin.js';
 import { listEmployees, getEmployee, createEmployee, updateEmployee, deleteEmployee } from './routes/employees.js';
 import { listAttendance, getAttendanceRecord, upsertAttendance, bulkUpsertAttendance, deleteAttendanceRecord, getAttendanceByEmployee, getAttendanceByDate } from './routes/attendance.js';
@@ -43,24 +65,68 @@ app.use((_, res, next) => {
   next();
 });
 
+// Rate limiters for authentication endpoints
+const loginLimiter = createRateLimiter({
+  keyPrefix: 'auth:login',
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many sign-in attempts from this IP. Please wait a few minutes and try again.',
+});
+const signupLimiter = createRateLimiter({
+  keyPrefix: 'auth:signup',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many registration attempts from this IP. Please wait a few minutes and try again.',
+});
+const otpLimiter = createRateLimiter({
+  keyPrefix: 'auth:otp',
+  windowMs: 15 * 60 * 1000,
+  max: 12,
+  message: 'Too many verification code attempts. Please wait a few minutes and try again.',
+});
+const passwordResetLimiter = createRateLimiter({
+  keyPrefix: 'auth:pwd-reset',
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  message: 'Too many password reset requests. Please wait a few minutes and try again.',
+});
+
 // ============================================================================
-// PUBLIC ROUTES
+// PUBLIC & AUTH ROUTES
 // ============================================================================
 app.get('/api/health', (_req, res, next) => void getHealth(_req, res).catch(next));
-app.post('/api/auth/signup', (req, res, next) => void signup(req, res).catch(next));
-app.post('/api/auth/login', (req, res, next) => void login(req, res).catch(next));
+app.get('/api/auth/public-config', (req, res, next) => void getPublicAuthConfig(req, res).catch(next));
+app.post('/api/auth/signup', signupLimiter, (req, res, next) => void signup(req, res).catch(next));
+app.post('/api/auth/login', loginLimiter, (req, res, next) => void login(req, res).catch(next));
 app.post('/api/auth/logout', (req, res, next) => void logout(req, res).catch(next));
 app.get('/api/auth/me', requireAuth, (req, res, next) => void me(req, res).catch(next));
+app.post('/api/auth/change-password', requireAuth, passwordResetLimiter, (req, res, next) => void changePassword(req, res).catch(next));
+app.post('/api/auth/verify-email', requireAuth, otpLimiter, (req, res, next) => void verifyEmail(req, res).catch(next));
+app.post('/api/auth/resend-verification', requireAuth, otpLimiter, (req, res, next) => void resendVerification(req, res).catch(next));
+app.post('/api/auth/forgot-password', passwordResetLimiter, (req, res, next) => void forgotPassword(req, res).catch(next));
+app.post('/api/auth/reset-password', passwordResetLimiter, (req, res, next) => void resetPassword(req, res).catch(next));
+
+// Google OAuth 2.0
+app.get('/api/auth/google', (req, res, next) => void googleAuthStart(req, res).catch(next));
+app.get('/api/auth/google/callback', (req, res, next) => void googleAuthCallback(req, res).catch(next));
+app.get('/api/auth/google/pending', (req, res, next) => void googleAuthPending(req, res).catch(next));
+app.post('/api/auth/google/complete', signupLimiter, (req, res, next) => void googleAuthComplete(req, res).catch(next));
 
 // ============================================================================
 // SUPER ADMIN ROUTES
 // ============================================================================
 const superAdminGuards = [requireAuth, requireSuperAdmin] as const;
 app.get('/api/super-admin/organizations', ...superAdminGuards, (req, res, next) => void listOrganizations(req, res).catch(next));
+app.get('/api/super-admin/organizations/:id', ...superAdminGuards, (req, res, next) => void getOrganizationDetail(req, res).catch(next));
 app.post('/api/super-admin/organizations', ...superAdminGuards, (req, res, next) => void createOrganization(req, res).catch(next));
 app.patch('/api/super-admin/organizations/:id', ...superAdminGuards, (req, res, next) => void updateOrganization(req, res).catch(next));
 app.post('/api/super-admin/organizations/:id/reset-password', ...superAdminGuards, (req, res, next) => void resetOrganizationPassword(req, res).catch(next));
+app.post('/api/super-admin/organizations/:id/verify-email', ...superAdminGuards, (req, res, next) => void verifyOrganizationOwnerEmail(req, res).catch(next));
+app.post('/api/super-admin/organizations/:id/revoke-sessions', ...superAdminGuards, (req, res, next) => void revokeOrganizationSessions(req, res).catch(next));
 app.delete('/api/super-admin/organizations/:id', ...superAdminGuards, (req, res, next) => void deleteOrganization(req, res).catch(next));
+app.get('/api/super-admin/platform-settings', ...superAdminGuards, (req, res, next) => void getSuperAdminPlatformSettings(req, res).catch(next));
+app.put('/api/super-admin/platform-settings', ...superAdminGuards, (req, res, next) => void updateSuperAdminPlatformSettings(req, res).catch(next));
+app.get('/api/super-admin/audit-logs', ...superAdminGuards, (req, res, next) => void listSuperAdminAuditLogs(req, res).catch(next));
 
 // ============================================================================
 // ORGANIZATION-SCOPED ROUTES (requireAuth + requireOrg)

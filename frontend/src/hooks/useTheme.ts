@@ -16,8 +16,12 @@ function readStoredTheme(): Settings['theme'] {
 }
 
 export function useTheme() {
-  const { user } = useAuth();
-  const isOrgAdmin = user?.role === 'org_admin';
+  const { user, organization, requireEmailVerification } = useAuth();
+  const canAccessOrgSettings =
+    user?.role === 'org_admin' &&
+    organization?.status === 'active' &&
+    !user.mustChangePassword &&
+    (!requireEmailVerification || user.emailVerified);
 
   const [theme, setThemeState] = useState<Settings['theme']>(() => readStoredTheme());
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -38,10 +42,9 @@ export function useTheme() {
     }
   }, []);
 
-  // Apply local theme immediately; only sync with org settings API for org_admin accounts.
   useEffect(() => {
     applyTheme(readStoredTheme());
-    if (!isOrgAdmin) return;
+    if (!canAccessOrgSettings) return;
     getSettings()
       .then((s) => {
         const nextTheme = s.theme || 'system';
@@ -56,7 +59,7 @@ export function useTheme() {
       .catch(() => {
         // Never break UI if settings fetch fails
       });
-  }, [isOrgAdmin, applyTheme]);
+  }, [canAccessOrgSettings, applyTheme]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -78,7 +81,7 @@ export function useTheme() {
       } catch {
         // Ignore
       }
-      if (isOrgAdmin) {
+      if (canAccessOrgSettings) {
         try {
           await updateSettings({ theme: newTheme });
         } catch {
@@ -86,7 +89,7 @@ export function useTheme() {
         }
       }
     },
-    [applyTheme, isOrgAdmin],
+    [applyTheme, canAccessOrgSettings],
   );
 
   const toggleTheme = useCallback(async () => {
