@@ -171,19 +171,19 @@
   }
 
   .animate-page-enter {
-    animation: sp-page-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sp-page-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   .animate-card-enter {
-    animation: sp-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sp-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   .animate-dialog-enter {
-    animation: sp-dialog-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: sp-dialog-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
   .animate-drawer-enter {
-    animation: sp-drawer-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: sp-drawer-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
   .animate-check-pop {
