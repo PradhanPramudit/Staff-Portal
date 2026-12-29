@@ -1,31 +1,39 @@
 # Staff Portal — Production Cloud & DevOps Architecture Journey
 
-A containerized 3-tier full-stack web application (**React + Vite**, **Node.js + Express**, **PostgreSQL**) built as a real-world platform for practicing **production-grade Cloud & DevOps Engineering** on **AWS**.
+A containerized 3-tier full-stack web application (**React + Vite**, **Node.js + Express**, **PostgreSQL**) built as a real-world platform for practicing **production-grade Linux, Networking, and Cloud/DevOps Engineering** on the path to **AWS**.
 
-> **Project Focus & Transparency:** The application code (frontend UI, Express REST API, and PostgreSQL schema) was accelerated with AI assistance so I could treat it as a realistic, frozen production workload and focus **100% hands-on** on containerization, reverse-proxy networking, Linux/container security, AWS 3-tier cloud architecture, Terraform IaC, CI/CD, and observability.
+> **Project Focus & Transparency:** The application code (React UI, Express REST API, multi-tenant auth, and PostgreSQL schema) was accelerated with AI assistance so I could treat it as a realistic stateful production workload and focus **100% hands-on** on containerization, Linux server administration, reverse-proxy & zero-trust networking, DNS, security hardening, and cloud architecture.
 
 ---
 
-## Architecture (Stage 1 — Local Production Parity)
+## Current Architecture (Stage 2 — Ubuntu VM, Cloudflare Tunnel & HTTPS)
 
 ```text
-Browser / LAN Client
-        │  HTTP :8080
+Browser (HTTPS)
+        │  https://staff.pramuditpradhan.com.np
         ▼
+Cloudflare Edge (DNS CNAME + TLS Termination + SPF/DKIM Email DNS)
+        │  Outbound Encrypted Tunnel (Zero Inbound Router Ports)
+        ▼
+Ubuntu Server VM (Bridged LAN • OpenSSH • ufw Firewall)
+  │  cloudflared (systemd service) ──► http://127.0.0.1:8080 (loopback only)
+  ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Docker Private Bridge Network (app-net)                              │
 │                                                                      │
 │  ┌──────────────────────────────┐                                    │
 │  │ frontend                     │  Unprivileged Nginx (:8080)        │
-│  │ nginx-unprivileged:1.27      │  • Serves Vite SPA (try_files)     │
-│  │ (ONLY host-published port)   │  • Proxies /api/* ──► backend:5000 │
+│  │ nginx-unprivileged:1.27      │  • Serves Vite SPA (no-cache HTML) │
+│  │ (127.0.0.1:8080 loopback)    │  • Proxies /api/* ──► backend:5000 │
+│  │                              │  • Forwards X-Forwarded-Proto/For  │
 │  └──────────────┬───────────────┘                                    │
 │                 │ internal HTTP :5000                                │
 │                 ▼                                                    │
 │  ┌──────────────────────────────┐                                    │
 │  │ backend                      │  Node 20 Alpine (USER node)        │
-│  │ Express 5 + TypeScript       │  • HEALTHCHECK: GET /api/health    │
-│  │ (not exposed to host)        │  • Graceful SIGTERM/SIGINT drain   │
+│  │ Express 5 + TypeScript       │  • trust proxy + Secure/HttpOnly   │
+│  │ (not exposed to host)        │  • HEALTHCHECK: GET /api/health    │
+│  │                              │  • Graceful SIGTERM/SIGINT drain   │
 │  └──────────────┬───────────────┘                                    │
 │                 │ internal TCP :5432                                 │
 │                 ▼                                                    │
@@ -39,33 +47,30 @@ Browser / LAN Client
 
 ---
 
-## Production & DevOps Engineering Highlights (Implemented)
+## Cloud, Networking & DevOps Highlights (Implemented)
 
-- **Multi-stage, Non-Root Containers**
-  - `backend/Dockerfile`: 2-stage `node:20-alpine` build (`npm ci` → `npm ci --omit=dev`), copies compiled `dist/` and `src/schema.sql`, drops privileges to `USER node`.
-  - `frontend/Dockerfile`: 2-stage `node:20-alpine` → `nginxinc/nginx-unprivileged:1.27-alpine` listening on unprivileged port `8080`.
-- **Same-Origin Reverse Proxy (No Hardcoded `localhost`)**
-  - Vite builds with `ARG VITE_API_URL=/api`, and `frontend/nginx.conf` proxies `/api/*` → `http://backend:5000` over Docker's private network — eliminating hardcoded `localhost:5000` URLs and production CORS issues.
-- **Defense-in-Depth Networking**
-  - Only the Nginx entrypoint (`8080:8080`) is published to the host. Both `backend` (`:5000`) and `db` (`:5432`) communicate strictly over the private `app-net` bridge network.
-- **Real Health Checks & Ordered Startup**
-  - `GET /api/health` pings PostgreSQL (`SELECT 1`) and returns **HTTP `200`** when connected or **HTTP `503`** when disconnected (preventing load balancers from routing traffic to a broken backend).
-  - `docker-compose.yml` chains startup with `depends_on: condition: service_healthy` (`db` → `backend` → `frontend`).
-- **Graceful Shutdown & Secret Hygiene**
-  - Express handles `SIGTERM` and `SIGINT` by draining active HTTP connections (`server.close()`) before closing the PostgreSQL pool.
-  - Zero hardcoded credentials in Compose or Dockerfiles; configuration is injected via `.env` (gitignored) with `.env.example` committed.
+### Stage 1 — Local Production Parity (Docker, Nginx & Compose)
+- **Multi-stage, Non-Root Containers:** 2-stage `node:20-alpine` backend (`npm ci --omit=dev`, `USER node`) and `nginxinc/nginx-unprivileged:1.27-alpine` frontend listening on unprivileged port `8080`.
+- **Same-Origin Reverse Proxy:** Baked `VITE_API_URL=/api` at build time and proxied `/api/*` → `http://backend:5000` inside Nginx over Docker's private network.
+- **Defense-in-Depth Networking:** `backend` (`:5000`) and `db` (`:5432`) stay strictly inside `app-net` with zero host port exposure.
+- **Real Health Checks & Graceful Shutdown:** `GET /api/health` checks PostgreSQL (`SELECT 1`, returning `503` if down), Compose chains startup via `service_healthy`, and Express drains connections cleanly on `SIGTERM`/`SIGINT`.
+
+### Stage 2 — Linux VM Deployment, Zero-Trust Tunneling & Production HTTPS
+- **Locked-Down Host & Loopback Binding:** Deployed the Compose stack on a dedicated **Ubuntu Server VM** (Bridged Adapter LAN, OpenSSH, `ufw` firewall) and restricted Nginx publishing to host loopback (`127.0.0.1:8080:8080`).
+- **Zero-Open-Port HTTPS Ingress:** Configured a permanent outbound **Cloudflare Tunnel (`cloudflared`)** managed as a `systemd` service, routing `https://staff.pramuditpradhan.com.np` → `http://127.0.0.1:8080` via Cloudflare `CNAME` with full TLS termination.
+- **Reverse Proxy, DNS & Production Security Config:** Forwarded `X-Forwarded-For` / `X-Forwarded-Proto` through Nginx (`trust proxy` in Express) for IP rate limiting and `Secure`/`HttpOnly` session cookies over HTTPS; configured Cloudflare `SPF`/`DKIM` DNS records for transactional email (Resend) and environment-driven Google OAuth 2.0 secrets (`.env` gitignored).
 
 ---
 
-## Cloud Engineering Roadmap (AWS)
+## Cloud & DevOps Engineering Roadmap
 
 | Stage | Scope | Status |
 |---|---|---|
 | **Stage 1** | Local Production Parity — Multi-stage non-root Dockerfiles, Nginx reverse proxy, private-network `docker-compose.yml`, health checks & graceful shutdown | ✅ Completed |
-| **Stage 2** | Target AWS 3-Tier Architecture — VPC (public/private/DB subnets), ALB + ACM HTTPS, ECS Fargate, RDS PostgreSQL, Secrets Manager, least-privilege IAM | 🔜 Next |
-| **Stage 3** | Infrastructure as Code — Modular Terraform (`vpc`, `ecr`, `rds`, `alb`, `ecs`), S3 remote state + locking, clean `terraform destroy` hygiene | ⏳ Planned |
-| **Stage 4** | CI/CD & Security — GitHub Actions with AWS OIDC (zero static keys), Trivy container CVE scanning, automated ECR push & ECS rolling deploys | ⏳ Planned |
-| **Stage 5** | Observability & Cost Guardrails — CloudWatch log retention, `/api/health` & 5xx alarms, AWS Budgets alerts | ⏳ Planned |
+| **Stage 2** | Linux VM & Zero-Trust Ingress — Ubuntu Server VM, `ufw`, `127.0.0.1` loopback binding, permanent `cloudflared` tunnel (`systemd`), Cloudflare DNS (`CNAME`, `SPF`/`DKIM`), production HTTPS & multi-tenant auth infra | ✅ Completed |
+| **Stage 3** | 24/7 Cloud VPS Hardening — VPS migration, VPN access, SSH key-only authentication (`sshd_config`), and automated PostgreSQL `pg_dump` backups via `cron` | 🔜 Next |
+| **Stage 4** | Target AWS 3-Tier Architecture — VPC (public/private/DB subnets), ALB + ACM HTTPS, ECS Fargate / EC2, RDS PostgreSQL, Secrets Manager, least-privilege IAM | ⏳ Planned |
+| **Stage 5** | IaC, CI/CD & Observability — Modular Terraform, GitHub Actions with AWS OIDC (zero static keys), Trivy CVE scanning, CloudWatch alarms & budget guardrails | ⏳ Planned |
 
 ---
 
@@ -76,7 +81,7 @@ Browser / LAN Client
 
 ### Run Locally
 ```bash
-# 1. Create local environment file from template
+# 1. Create local environment file from template (fill in secrets)
 cp .env.example .env
 
 # 2. Build images and start the 3-tier stack
@@ -86,8 +91,8 @@ docker compose up --build -d
 docker compose ps
 ```
 
-- **Web App:** `http://localhost:8080`
-- **Health Endpoint (via Nginx proxy):** `http://localhost:8080/api/health`
+- **Web App (loopback-only):** `http://127.0.0.1:8080`
+- **Health Endpoint (via Nginx proxy):** `http://127.0.0.1:8080/api/health`
 
 ### Stop & Clean Up
 ```bash
@@ -105,13 +110,13 @@ docker compose down -v
 ```text
 .
 ├── backend/
-│   ├── src/                 # Express 5 API, PostgreSQL schema & health/shutdown wiring
+│   ├── src/                 # Express 5 API, multi-tenant Postgres schema, auth & health wiring
 │   ├── Dockerfile           # Multi-stage non-root Node 20 Alpine image + HEALTHCHECK
 │   └── .dockerignore
 ├── frontend/
-│   ├── src/                 # React + Vite + TypeScript SPA
+│   ├── src/                 # React + Vite + TypeScript SPA + Super Admin Console
 │   ├── Dockerfile           # Multi-stage Vite build → unprivileged Nginx (:8080)
-│   ├── nginx.conf           # SPA routing + /api/* reverse proxy
+│   ├── nginx.conf           # SPA routing, no-cache HTML & /api/* reverse proxy
 │   └── .dockerignore
 ├── docker-compose.yml       # 3-tier orchestration (db, backend, frontend, app-net)
 └── .env.example             # Environment variable template (no secrets)
@@ -121,4 +126,4 @@ docker compose down -v
 
 ## About the Application Workload
 
-Staff Portal is a Nepali SMB staff attendance, salary advance, and monthly payroll web app (integer paisa math, Saturday weekly-off handling, advance installment recovery, and printable A4 payslips). The app is feature-frozen to serve as a realistic stateful workload for the cloud infrastructure stages above.
+Staff Portal is a multi-tenant SMB staff attendance, salary advance, and monthly payroll web app (integer paisa math, configurable weekly-off handling, advance caps/installments, printable A4 payslips, and a Super Admin operator console) serving as a realistic stateful workload for the cloud and DevOps stages above.
