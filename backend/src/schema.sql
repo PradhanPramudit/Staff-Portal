@@ -17,11 +17,6 @@ CREATE TABLE IF NOT EXISTS organizations (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Default organization used to preserve any pre-multi-org data cleanly
-INSERT INTO organizations (id, name, slug, status, plan, max_employees)
-VALUES ('org-default', 'Himalayan Enterprises', 'default', 'active', 'pro', 50)
-ON CONFLICT (id) DO NOTHING;
-
 CREATE TABLE IF NOT EXISTS users (
   id                    TEXT PRIMARY KEY,
   organization_id       TEXT REFERENCES organizations(id) ON DELETE CASCADE,
@@ -200,7 +195,21 @@ END $$;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS max_advance_percent INT NOT NULL DEFAULT 100 CHECK (max_advance_percent BETWEEN 1 AND 200);
 ALTER TABLE advances ADD COLUMN IF NOT EXISTS over_cap BOOLEAN NOT NULL DEFAULT false;
 
--- 3. Add organization_id column to legacy domain tables
+-- 3. Add organization_id column to legacy domain tables (only seed org-default if migrating a legacy single-org DB)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'employees'
+       AND column_name = 'organization_id'
+  ) THEN
+    INSERT INTO organizations (id, name, slug, status, plan, max_employees)
+    VALUES ('org-default', 'Himalayan Enterprises', 'default', 'active', 'pro', 50)
+    ON CONFLICT (id) DO NOTHING;
+  END IF;
+END $$;
+
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
 ALTER TABLE advances ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT 'org-default' REFERENCES organizations(id) ON DELETE CASCADE;
@@ -271,8 +280,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_id_idx ON users (google_id) WHERE google_id IS NOT NULL;
 
--- Ensure default org always has a settings row
-INSERT INTO settings (organization_id) VALUES ('org-default') ON CONFLICT (organization_id) DO NOTHING;
+-- Ensure default org has a settings row only if org-default exists
+INSERT INTO settings (organization_id)
+SELECT id FROM organizations WHERE id = 'org-default'
+ON CONFLICT (organization_id) DO NOTHING;
 
 -- Tenant-scoping indexes
 CREATE INDEX IF NOT EXISTS employees_org_idx ON employees (organization_id);
