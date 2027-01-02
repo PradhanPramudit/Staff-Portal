@@ -49,9 +49,11 @@ export const UnmarkedAttendanceBanner: React.FC<UnmarkedAttendanceBannerProps> =
   const reviewDate = hasYesterdayRecords ? yesterdayISO : oldestDate;
 
   const summaryText =
-    hasYesterdayRecords && yesterdayUnmarkedCount > 0
+    hasYesterdayRecords && yesterdayUnmarkedCount === unmarkedRecords.length
       ? `${yesterdayUnmarkedCount} staff unmarked from yesterday (${formatDisplayDate(yesterdayISO)})`
-      : `${unmarkedRecords.length} unmarked working day(s) across ${uniqueStaff} staff this month`;
+      : hasYesterdayRecords && yesterdayUnmarkedCount > 0
+      ? `${unmarkedRecords.length} unmarked working day(s) across ${uniqueStaff} staff (including ${yesterdayUnmarkedCount} from yesterday)`
+      : `${unmarkedRecords.length} unmarked working day(s) across ${uniqueStaff} staff needing attention`;
 
   return (
     <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 shadow-sm">

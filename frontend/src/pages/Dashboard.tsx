@@ -60,6 +60,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([]);
   const [monthlyAttendance, setMonthlyAttendance] = useState<AttendanceRecord[]>([]);
+  const [prevMonthAttendance, setPrevMonthAttendance] = useState<AttendanceRecord[]>([]);
   const [advances, setAdvances] = useState<Advance[]>([]);
   const [adjustments, setAdjustments] = useState<import('../types').PayrollAdjustment[]>([]);
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
@@ -78,11 +79,11 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
 
   const loadData = useCallback(async () => {
     try {
-      const yesterdayMonth = yesterdayISO.slice(0, 7);
-      const [emps, dayAtt, monthAtt, advs, acts, s, adjs, pms] = await Promise.all([
+      const [emps, dayAtt, curMonthAtt, prevMonthAtt, advs, acts, s, adjs, pms] = await Promise.all([
         listEmployees(),
         getAttendanceForDate(today),
-        getAttendanceForMonth(yesterdayMonth),
+        getAttendanceForMonth(curMonth),
+        getAttendanceForMonth(prevMonth),
         listAdvances(),
         listActivities(10),
         getSettings(),
@@ -92,7 +93,8 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
 
       setEmployees(emps);
       setTodayAttendance(dayAtt);
-      setMonthlyAttendance(monthAtt);
+      setMonthlyAttendance(curMonthAtt);
+      setPrevMonthAttendance(prevMonthAtt);
       setAdvances(advs);
       setAdjustments(adjs);
       setActivities(acts);
@@ -104,7 +106,7 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     } finally {
       setLoading(false);
     }
-  }, [today, curMonth, yesterdayISO, error]);
+  }, [today, curMonth, prevMonth, error]);
 
   useEffect(() => {
     loadData();
@@ -141,22 +143,49 @@ export const DashboardPage: React.FC<{ onOpenMobileNav: () => void }> = ({
     return activeEmployees.filter((e) => !attMap.has(e.id));
   }, [activeEmployees, attMap]);
 
-  // Catch-up banner data: unmarked past days from previous month or up to yesterday
+  // Catch-up banner data: unmarked past days from unfinalized previous month + current month up to yesterday
   const catchUpUnmarkedRecords = useMemo(() => {
     if (!settings || dismissedCatchUpBanner) {
       return [];
     }
-    // Get yesterday's month for the reference
-    const yesterdayMonth = yesterdayISO.slice(0, 7);
 
-    return getUnmarkedPastDays({
-      employees: activeEmployees,
-      month: yesterdayMonth,
-      attendance: monthlyAttendance,
-      settings,
-      referenceDate: yesterdayISO,
-    });
-  }, [activeEmployees, settings, yesterdayISO, dismissedCatchUpBanner, monthlyAttendance]);
+    const isPrevMonthFinalized = Boolean(
+      payrollMonths.find((pm) => pm.month === prevMonth)?.finalized
+    );
+
+    const prevUnmarked = isPrevMonthFinalized
+      ? []
+      : getUnmarkedPastDays({
+          employees: activeEmployees,
+          month: prevMonth,
+          attendance: prevMonthAttendance,
+          settings,
+          referenceDate: yesterdayISO,
+        });
+
+    const curUnmarked =
+      yesterdayISO.slice(0, 7) === curMonth
+        ? getUnmarkedPastDays({
+            employees: activeEmployees,
+            month: curMonth,
+            attendance: monthlyAttendance,
+            settings,
+            referenceDate: yesterdayISO,
+          })
+        : [];
+
+    return [...prevUnmarked, ...curUnmarked].sort((a, b) => a.date.localeCompare(b.date));
+  }, [
+    activeEmployees,
+    settings,
+    yesterdayISO,
+    curMonth,
+    prevMonth,
+    payrollMonths,
+    dismissedCatchUpBanner,
+    monthlyAttendance,
+    prevMonthAttendance,
+  ]);
 
   // Handle Mark All Present / Absent for catch-up banner
   const handleConfirmCatchUpAction = async () => {
